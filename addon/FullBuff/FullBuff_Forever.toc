@@ -39,6 +39,7 @@ UI\ViewModel.lua
 UI\SetDropdown.lua
 UI\ViewDropdown.lua
 UI\Launcher.lua
+UI\ItemSearch.lua
 UI\Popover.lua
 UI\DetailCard.lua
 UI\Options.lua

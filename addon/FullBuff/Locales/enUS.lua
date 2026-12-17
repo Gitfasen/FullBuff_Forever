@@ -129,3 +129,5 @@ L.SET_BIND_NONE = "None"
 L.SLOT_NOT_USED = "Not used"
 L.OPT_BURST = "Potions and trinkets to track (by bag count)"
 L.SET_AUTO = "Follows recommendations (edit any slot to customize)"
+
+L.SHIFT_SEARCH = "Shift-click: search the auction house"

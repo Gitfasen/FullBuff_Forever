@@ -1,0 +1,90 @@
+local _, ns = ...
+
+-- Shift+click on a consumable: search the auction house for it, or link it into an
+-- open chat edit box. Item data that is not cached yet is requested and retried once.
+local ItemSearch = {}
+ns.ItemSearch = ItemSearch
+
+local pendingItem -- itemId waiting for GET_ITEM_INFO_RECEIVED
+
+local function itemIdFor(buffId)
+  local b = ns.Buffs and buffId and ns.Buffs[buffId]
+  return b and b.items and b.items[1] or nil
+end
+
+local function nameAndLink(itemId)
+  local name, link
+  if C_Item and C_Item.GetItemNameByID then name = C_Item.GetItemNameByID(itemId) end
+  if GetItemInfo then
+    local n, l = GetItemInfo(itemId)
+    name = name or n
+    link = l
+  end
+  if not link and C_Item and C_Item.GetItemLinkByID then link = C_Item.GetItemLinkByID(itemId) end
+  return name, link
+end
+
+local function shown(f)
+  return f and f.IsShown and f:IsShown()
+end
+
+local function searchAuctionator(name)
+  local api = Auctionator and Auctionator.API and Auctionator.API.v1
+  if not (api and api.MultiSearch) then return false end
+  -- only when Auctionator's shopping tab is what the player is looking at
+  local tab = AuctionatorShoppingFrame or AuctionatorShoppingTabFrame
+  if not shown(tab) then return false end
+  return (pcall(api.MultiSearch, "FullBuff", { name }))
+end
+
+local function searchModern(name)
+  local ahf = AuctionHouseFrame
+  local bar = shown(ahf) and ahf.SearchBar
+  if not bar then return false end
+  if bar.SearchBox and bar.SearchBox.SetText then pcall(bar.SearchBox.SetText, bar.SearchBox, name) end
+  if bar.StartSearch then pcall(bar.StartSearch, bar) end
+  return true
+end
+
+local function searchClassic(name)
+  if not (BrowseName and shown(AuctionFrame)) then return false end
+  pcall(BrowseName.SetText, BrowseName, name)
+  if AuctionFrameBrowse_Search then pcall(AuctionFrameBrowse_Search) end
+  return true
+end
+
+local function route(name, link)
+  if searchAuctionator(name) or searchModern(name) or searchClassic(name) then return true end
+  if link and ChatEdit_GetActiveWindow and ChatEdit_InsertLink and ChatEdit_GetActiveWindow() then
+    pcall(ChatEdit_InsertLink, link)
+    return true
+  end
+  return false
+end
+
+function ItemSearch:SearchBuff(buffId)
+  local itemId = itemIdFor(buffId)
+  if not itemId then return false end
+  local name, link = nameAndLink(itemId)
+  if not name then
+    -- not cached: ask the client and retry once when it arrives
+    if pendingItem ~= itemId then
+      pendingItem = itemId
+      if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, itemId) end
+    end
+    return false
+  end
+  return route(name, link)
+end
+
+function ItemSearch:HasItem(buffId)
+  return itemIdFor(buffId) ~= nil
+end
+
+ns.Events:On("GET_ITEM_INFO_RECEIVED", function(itemId, success)
+  if not pendingItem or itemId ~= pendingItem then return end
+  pendingItem = nil
+  if success == false then return end
+  local name, link = nameAndLink(itemId)
+  if name then route(name, link) end
+end)

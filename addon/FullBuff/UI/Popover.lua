@@ -48,12 +48,19 @@ local function newLine()
     if not self.fbName then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:AddLine(self.fbName or "")
+    if self.fbId and ns.ItemSearch and ns.ItemSearch:HasItem(self.fbId) then
+      GameTooltip:AddLine(ns.L.SHIFT_SEARCH, 0.6, 0.6, 0.6)
+    end
     GameTooltip:Show()
   end)
   b:SetScript("OnLeave", function() GameTooltip:Hide() end)
   b:SetScript("OnClick", function(self)
     if (self.fbKind == "item" or self.fbKind == "burst") and self.fbId then
-      ns.UI.OpenDetail(self.fbId)
+      if IsShiftKeyDown and IsShiftKeyDown() and ns.ItemSearch then
+        ns.ItemSearch:SearchBuff(self.fbId)
+      else
+        ns.UI.OpenDetail(self.fbId)
+      end
     elseif self.fbKind == "options" then
       if ns.UI.OpenOptions then ns.UI.OpenOptions() end
     end
