@@ -843,8 +843,14 @@ local function buildCategory()
   catButton:SetPoint("TOPLEFT", catPanel, "TOPLEFT", 16, -64)
   catButton:SetScript("OnClick", function()
     -- the window sits above the game Settings; close that first (not in combat)
-    if SettingsPanel and SettingsPanel.Hide and not (InCombatLockdown and InCombatLockdown()) then
-      pcall(SettingsPanel.Hide, SettingsPanel)
+    if SettingsPanel and not (InCombatLockdown and InCombatLockdown()) then
+      if type(HideUIPanel) == "function" then
+        pcall(HideUIPanel, SettingsPanel) -- the proper close for a UI panel
+      elseif SettingsPanel.Close then
+        pcall(SettingsPanel.Close, SettingsPanel)
+      elseif SettingsPanel.Hide then
+        pcall(SettingsPanel.Hide, SettingsPanel)
+      end
     end
     ns.UI.OpenOptions()
   end)

@@ -125,3 +125,37 @@ def test_texture_paths_use_doubled_backslashes():
     for m in re.finditer(r'"(Interface[^"]*)"', src):
         assert "\\\\" in m.group(1) and not re.search(r"(?<!\\)\\(?!\\)", m.group(1)), m.group(1)
     assert "OnUpdate" not in src and "SecureActionButton" not in src
+
+
+def click_cat(a):
+    a.run("local f = __settings.categories[1].frame; f.__scripts.OnShow(f); local b = ns.Options.catButton; b.__scripts.OnClick(b)")
+
+
+def test_category_button_closes_settings_with_hideuipanel(addon):
+    a = loaded(addon)
+    a.run("__c = {}; SettingsPanel = {Hide = function() __c[#__c + 1] = 'hide' end, "
+          "Close = function() __c[#__c + 1] = 'close' end}; "
+          "HideUIPanel = function(f) __c[#__c + 1] = 'hideui' end")
+    click_cat(a)
+    assert list(a.eval("__c").values()) == ["hideui"]
+    assert a.eval("ns.UI.SettingsWindow:IsOpen()") is True
+
+
+def test_category_button_falls_back_to_close_then_hide(addon):
+    a = loaded(addon)
+    a.run("__c = {}; HideUIPanel = nil; SettingsPanel = {Hide = function() __c[#__c + 1] = 'hide' end, "
+          "Close = function() __c[#__c + 1] = 'close' end}")
+    click_cat(a)
+    assert list(a.eval("__c").values()) == ["close"]
+    a.run("__c = {}; SettingsPanel = {Hide = function() __c[#__c + 1] = 'hide' end}")
+    click_cat(a)
+    assert list(a.eval("__c").values()) == ["hide"]
+
+
+def test_category_button_does_not_close_settings_in_combat(addon):
+    a = loaded(addon)
+    a.run("__c = {}; InCombatLockdown = function() return true end; "
+          "SettingsPanel = {Hide = function() __c[#__c + 1] = 'hide' end}; "
+          "HideUIPanel = function() __c[#__c + 1] = 'hideui' end")
+    click_cat(a)
+    assert list(a.eval("__c").values()) == []
