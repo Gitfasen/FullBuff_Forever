@@ -109,6 +109,15 @@ L.SET_EMPTY = "Set is empty — configure it in settings"
 L.SET_LABEL = "Set"
 L.SET_OPEN_SETTINGS = "Open settings"
 
+-- Group member view
+L.VIEW_LABEL = "View"
+L.VIEW_MY_SET = "My set"
+L.GROUP_NO_FULLBUFF = "no FullBuff"
+L.GROUP_WAITING = "waiting for data…"
+L.GROUP_UPDATED_NOW = "updated just now"
+L.GROUP_UPDATED_FMT = "updated %d min ago"
+L.GROUP_EMPTY = "This set is empty"
+
 L.OPT_SETS = "Buff sets"
 L.SET_NEW = "New"
 L.SET_COPY = "Copy"

@@ -142,18 +142,89 @@ function VM:Build(state, catalog)
   }
 end
 
+-- BuildMember(name) -> read-only view of a group member's set (nil when no such FullBuff user):
+--   { member = name, header = { class, specName, level, setName, updated, rows = {} (never
+--     filled: no stat rows for members) }, waiting = true while no data arrived yet,
+--     list/burst = rows in the SetTracker shape, empty, sets = {}, badge = 0 }
+local function ago(updatedAt)
+  local L = ns.L
+  local mins = math.floor(math.max(0, GetTime() - updatedAt) / 60)
+  if mins < 1 then return L.GROUP_UPDATED_NOW end
+  return L.GROUP_UPDATED_FMT:format(mins)
+end
+
+local function localizedClass(class)
+  if not class then return "" end
+  local t = LOCALIZED_CLASS_NAMES_MALE
+  return (t and t[class]) or class
+end
+
+function VM:BuildMember(name)
+  local L = ns.L
+  local found
+  for _, m in ipairs(ns.GroupSets:Members()) do
+    if m.name == name then found = m end
+  end
+  if not found then return nil end
+  local d = ns.GroupSets:Get(name)
+  local header = { class = localizedClass(d and d.class or found.class), level = d and d.level,
+                   setName = d and d.setName or "", rows = {}, stale = false }
+  if d and d.spec then
+    header.specName = type(d.spec) == "number" and string.format(L.SPEC_FMT, d.spec) or tostring(d.spec)
+  end
+  if d then header.updated = ago(d.updatedAt) end
+  local list, burst = d and d.rows or {}, d and d.burst or {}
+  return {
+    member = name, header = header, sets = {}, list = list, burst = burst,
+    waiting = d == nil, empty = d ~= nil and #list == 0 and #burst == 0,
+    badge = 0, tooltip = { setName = header.setName, progress = 0, missing = {} },
+  }
+end
+
+-- Views() -> entries of the popover "View" menu after "My set": FullBuff members first
+-- (enabled), then group members without the addon (enabled = false, text says why).
+function VM:Views()
+  local out, have = {}, {}
+  for _, m in ipairs(ns.GroupSets:Members()) do
+    have[m.name] = true
+    out[#out + 1] = { name = m.name, text = m.name, enabled = true, class = m.class }
+  end
+  local rest = {}
+  for name in pairs(ns.GroupSets:Roster()) do
+    if not have[name] then rest[#rest + 1] = name end
+  end
+  table.sort(rest)
+  for _, name in ipairs(rest) do
+    out[#out + 1] = { name = name, text = string.format("%s (%s)", name, ns.L.GROUP_NO_FULLBUFF), enabled = false }
+  end
+  return out
+end
+
 -- Get() -> the view model of the current PlayerState snapshot, built once and
 -- shared by the launcher, its tooltip, the popover and the detail card (vm.catalog
 -- is the catalog it was built from). Rebuilt for a new snapshot (FULLBUFF_STATE),
 -- a language change, a set change (FULLBUFF_SET), a bag rescan (FULLBUFF_BAGS), or after
 -- Invalidate() (display options).
-local cache
+local cache, memberCache
 
 function VM:Invalidate()
-  cache = nil
+  cache, memberCache = nil, nil
 end
 
-function VM:Get()
+-- Get(viewName?) -> the own view model, or (viewName set) that group member's view;
+-- falls back to the own view when the member is no longer known.
+function VM:Get(viewName)
+  if viewName then
+    local lang = ns.GetLanguage and ns.GetLanguage()
+    if memberCache and memberCache.name == viewName and memberCache.lang == lang then
+      return memberCache.vm
+    end
+    local vm = self:BuildMember(viewName)
+    if vm then
+      memberCache = { name = viewName, lang = lang, vm = vm }
+      return vm
+    end
+  end
   local state = ns.PlayerState:Get()
   local lang = ns.GetLanguage and ns.GetLanguage()
   if cache and cache.state == state and cache.lang == lang then return cache.vm end
@@ -168,3 +239,4 @@ ns.Events:On("FULLBUFF_STATE", function() VM:Invalidate() end)
 ns.Events:On("FULLBUFF_LANGUAGE", function() VM:Invalidate() end)
 ns.Events:On("FULLBUFF_SET", function() VM:Invalidate() end)
 ns.Events:On("FULLBUFF_BAGS", function() VM:Invalidate() end)
+ns.Events:On("FULLBUFF_GROUP", function() memberCache = nil end)

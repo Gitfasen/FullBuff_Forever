@@ -13,7 +13,8 @@ local STAT_H, SECTION_H, ITEM_H = 16, 22, 32
 local RED = "|cffff2020"
 
 local CHECK = ns.UI.MARK_CHECK
-local frame, scroll, content, staleText, titleText, headerText, setButton, setDropdown
+local frame, scroll, content, staleText, titleText, headerText, setButton, setDropdown, viewDropdown, viewButton
+local viewing -- nil = own set, else the group member whose set is shown
 local pool, used = {}, 0
 
 local function db()
@@ -104,7 +105,9 @@ end
 
 function Popover:Refresh()
   if not frame then return end
-  local vm = ns.ViewModel:Get()
+  local vm = ns.ViewModel:Get(viewing)
+  if viewing and not vm.member then viewing = nil end -- the member is gone
+  local member = vm.member ~= nil
   local L = ns.L
   titleText:SetText(L.TITLE)
   if setDropdown then
@@ -112,24 +115,44 @@ function Popover:Refresh()
   else
     setButton:SetText(string.format("%s: %s", L.SET_LABEL, vm.header.setName or ""))
   end
+  Popover:LayoutViewControls(member)
   -- one line under the title: the stale warning wins over the spec hint
-  if vm.header.stale then
+  if member then
+    staleText:SetText(vm.waiting and L.GROUP_WAITING or vm.header.updated or "")
+    staleText:SetTextColor(0.7, 0.7, 0.7)
+  elseif vm.header.stale then
     staleText:SetText(L.STALE_AFTER_COMBAT)
     staleText:SetTextColor(1, 0.6, 0.2)
   else
     staleText:SetText(vm.header.specHint or "")
     staleText:SetTextColor(0.7, 0.7, 0.7)
   end
-  headerText:SetText(string.format("%s - %s - %d", vm.header.class or "", vm.header.specName or "", vm.header.level or 0))
+  if member then
+    local parts = {}
+    for _, p in ipairs({ vm.header.class, vm.header.specName, vm.header.level and tostring(vm.header.level) or nil }) do
+      if p and p ~= "" then parts[#parts + 1] = p end
+    end
+    headerText:SetText(table.concat(parts, " - "))
+  else
+    headerText:SetText(string.format("%s - %s - %d", vm.header.class or "", vm.header.specName or "", vm.header.level or 0))
+  end
 
   used = 0
   local y = 0
   local b
-  b, y = takeLine(y, "stat", STAT_H)
-  statColumns(b)
-  b.c1:SetText(L.COL_STAT)
-  b.c2:SetText(L.COL_NOW)
-  b.c3:SetText("  " .. L.COL_MAX)
+  if member then
+    -- member view: set name instead of the stat table
+    b, y = takeLine(y, "section", SECTION_H)
+    b.bg:SetColorTexture(1, 1, 1, 0.08)
+    b.name:SetPoint("LEFT", 6, 0)
+    b.name:SetText(vm.waiting and L.GROUP_WAITING or (vm.header.setName or ""))
+  else
+    b, y = takeLine(y, "stat", STAT_H)
+    statColumns(b)
+    b.c1:SetText(L.COL_STAT)
+    b.c2:SetText(L.COL_NOW)
+    b.c3:SetText("  " .. L.COL_MAX)
+  end
   for _, r in ipairs(vm.header.rows) do
     b, y = takeLine(y, "stat", STAT_H)
     statColumns(b)
@@ -146,11 +169,13 @@ function Popover:Refresh()
   if vm.empty then
     b, y = takeLine(y, "empty", SECTION_H)
     b.name:SetPoint("LEFT", 6, 0)
-    b.name:SetText(L.SET_EMPTY)
-    b, y = takeLine(y, "options", SECTION_H)
-    b.bg:SetColorTexture(1, 1, 1, 0.08)
-    b.name:SetPoint("LEFT", 6, 0)
-    b.name:SetText(L.SET_OPEN_SETTINGS)
+    b.name:SetText(member and L.GROUP_EMPTY or L.SET_EMPTY)
+    if not member then
+      b, y = takeLine(y, "options", SECTION_H)
+      b.bg:SetColorTexture(1, 1, 1, 0.08)
+      b.name:SetPoint("LEFT", 6, 0)
+      b.name:SetText(L.SET_OPEN_SETTINGS)
+    end
   end
 
   -- rows sharing a name (e.g. two "Well Fed") get their slot name in the sub-line
@@ -290,6 +315,15 @@ local function create()
     setButton:SetScript("OnClick", function() Popover:CycleSet() end)
   end
 
+  -- View switcher (My set / group members); same fallback idea as the set selector.
+  viewDropdown = ns.UI.ViewDropdown and ns.UI.ViewDropdown.Create(frame, 104,
+    function() return viewing end, function(name) Popover:SetView(name) end)
+  if not viewDropdown then
+    viewButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    viewButton:SetSize(104, 22)
+    viewButton:SetScript("OnClick", function() Popover:CycleView() end)
+  end
+
   scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
   scroll:SetPoint("TOPLEFT", 14, -78)
   scroll:SetPoint("BOTTOMRIGHT", -30, 14)
@@ -301,6 +335,12 @@ local function create()
     Popover:Reposition()
     Popover:Refresh()
   end)
+  frame:SetScript("OnHide", function()
+    if viewing then
+      viewing = nil
+      ns.GroupSets:Unwatch()
+    end
+  end)
 
   -- Escape closes it
   local registered = false
@@ -310,6 +350,66 @@ local function create()
   if not registered then table.insert(UISpecialFrames, FRAME_NAME) end
 end
 
+-- Own set selector on the left, View selector to its right; while a member is shown the
+-- set selector is hidden and the View selector takes its place. The View selector is
+-- hidden when there is nobody else in the group.
+function Popover:LayoutViewControls(member)
+  local setCtl = setDropdown or setButton
+  local viewCtl = viewDropdown or viewButton
+  if setCtl then
+    if member then setCtl:Hide() else setCtl:Show() end
+  end
+  if not viewCtl then return end
+  local others = next(ns.GroupSets:Roster()) ~= nil
+  if not others and not viewing then
+    viewCtl:Hide()
+    return
+  end
+  viewCtl:ClearAllPoints()
+  if member then
+    viewCtl:SetPoint("TOPLEFT", 16, -52)
+    if viewCtl.SetWidth then viewCtl:SetWidth(200) end
+  else
+    viewCtl:SetPoint("TOPLEFT", 222, -52)
+    if viewCtl.SetWidth then viewCtl:SetWidth(104) end
+  end
+  viewCtl:Show()
+  if viewDropdown then
+    ns.UI.ViewDropdown.Refresh(viewDropdown)
+  else
+    viewButton:SetText(viewing or ns.L.VIEW_MY_SET)
+  end
+end
+
+-- Show a group member's set (name) or the own one (nil). Watching keeps the data fresh.
+function Popover:SetView(name)
+  if name == viewing then return end
+  if viewing then ns.GroupSets:Unwatch() end
+  viewing = name
+  if name then ns.GroupSets:Watch(name) end
+  if frame and frame:IsShown() then Popover:Refresh() end
+end
+
+-- Fallback button: My set -> each FullBuff member -> back.
+function Popover:CycleView()
+  local names = {}
+  for _, v in ipairs(ns.ViewModel:Views()) do
+    if v.enabled then names[#names + 1] = v.name end
+  end
+  local nxt
+  if not viewing then
+    nxt = names[1]
+  else
+    for i, n in ipairs(names) do
+      if n == viewing then nxt = names[i + 1] end
+    end
+  end
+  Popover:SetView(nxt)
+end
+
+function Popover:GetViewing() return viewing end
+function Popover:GetViewDropdown() return viewDropdown end
+function Popover:GetViewButton() return viewButton end
 function Popover:GetLines() return pool, used end
 function Popover:GetSetButton() return setButton end
 function Popover:GetSetDropdown() return setDropdown end
@@ -338,6 +438,16 @@ ns.Events:On("FULLBUFF_SET", function()
   if frame and frame:IsShown() then Popover:Refresh() end
 end)
 ns.Events:On("FULLBUFF_BAGS", function()
+  if frame and frame:IsShown() then Popover:Refresh() end
+end)
+ns.Events:On("FULLBUFF_GROUP", function()
+  if viewing then
+    local present = false
+    for _, m in ipairs(ns.GroupSets:Members()) do
+      if m.name == viewing then present = true end
+    end
+    if not present then Popover:SetView(nil) end
+  end
   if frame and frame:IsShown() then Popover:Refresh() end
 end)
 ns.Events:On("FULLBUFF_LANGUAGE", function()

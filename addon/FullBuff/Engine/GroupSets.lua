@@ -291,6 +291,9 @@ function GroupSets:Members()
   return list
 end
 
+-- Other group members as a set { [name] = true } (with or without FullBuff).
+function GroupSets:Roster() return roster() end
+
 function GroupSets:Get(name)
   local u = self.users[ns.Comm.Normalize(name)]
   return u and u.data or nil

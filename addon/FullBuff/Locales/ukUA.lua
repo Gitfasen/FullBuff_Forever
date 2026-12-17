@@ -107,6 +107,15 @@ L.SET_EMPTY = "Набір порожній — додайте бафи в нал
 L.SET_LABEL = "Набір"
 L.SET_OPEN_SETTINGS = "Відкрити налаштування"
 
+-- Перегляд набору учасника групи
+L.VIEW_LABEL = "Перегляд"
+L.VIEW_MY_SET = "Мій набір"
+L.GROUP_NO_FULLBUFF = "немає FullBuff"
+L.GROUP_WAITING = "очікуємо дані…"
+L.GROUP_UPDATED_NOW = "оновлено щойно"
+L.GROUP_UPDATED_FMT = "оновлено %d хв тому"
+L.GROUP_EMPTY = "Цей набір порожній"
+
 L.OPT_SETS = "Набори бафів"
 L.SET_NEW = "Новий"
 L.SET_COPY = "Копіювати"

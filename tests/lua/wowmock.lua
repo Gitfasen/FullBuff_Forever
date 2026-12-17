@@ -96,9 +96,12 @@ local function dropdownEntries(dd)
   local list = {}
   local root = {}
   function root:CreateRadio(text, isSelected, setSelected, data)
-    list[#list + 1] = { text = text, selected = isSelected(data) and true or false, data = data,
-                        select = function() return setSelected(data) end }
+    local e = { text = text, selected = isSelected(data) and true or false, data = data,
+                select = function() return setSelected(data) end }
+    list[#list + 1] = e
+    return { SetEnabled = function(_, v) e.disabled = not v end }
   end
+  function root:CreateTitle(text) dd.__title = text end
   if dd.__generator then dd.__generator(dd, root) end
   return list
 end

@@ -37,6 +37,7 @@ Systems\MapPins.lua
 
 UI\ViewModel.lua
 UI\SetDropdown.lua
+UI\ViewDropdown.lua
 UI\Launcher.lua
 UI\Popover.lua
 UI\DetailCard.lua
