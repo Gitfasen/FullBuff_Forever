@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # python tools/
 
 from tools.curated import apply_curated, load_weights
 from tools.emit_lua import emit_buffs, emit_slots, emit_sources, emit_weights, write_report
-from tools.extract import extract_buffs
+from tools.extract import extract_buffs, world_aliases
 from tools.slots import apply_slots, prune_slots
 from tools.sources.crafting import attach_craft_sources
 from tools.sources.db2 import DB2_TABLES, default_get, fetch_tables, read_table
@@ -94,6 +94,7 @@ def main(argv: list[str]) -> int:
     unobtainable = drop_unobtainable(buffs, q, curated_ids)
     slots = prune_slots(slots, buffs)
     weights = load_weights(cur)
+    world_aliases(buffs, t)
 
     emit_buffs(buffs, args.out / "Buffs.lua")
     emit_sources(buffs, args.out / "Sources.lua")

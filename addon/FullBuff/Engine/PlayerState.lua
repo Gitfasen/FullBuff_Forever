@@ -15,7 +15,7 @@ local function isSecret(v)
   return ns.Compat.IsSecret(v)
 end
 
--- Lazy auraSpellId -> { buffId, ... } and enchantId -> { buffId, ... }.
+-- Lazy auraSpellId -> { buffId, ... } (own id or aura, ranks, aliases) and enchantId -> { buffId, ... }.
 local function buildLookups()
   auraLookup, enchantLookup = {}, {}
   local function add(map, key, id)
@@ -35,6 +35,8 @@ local function buildLookups()
     if buff.ranks then
       for _, rank in ipairs(buff.ranks) do add(auraLookup, rank.spell, id) end
     end
+    -- the same world buff under other spell ids (the server may apply any of them)
+    for _, alias in ipairs(buff.aliases or {}) do add(auraLookup, alias, id) end
     add(enchantLookup, buff.enchant, id)
   end
 end

@@ -67,6 +67,8 @@ def _buff(b: Buff) -> str:
         parts.append("selfOnly=true")
     if b.aura is not None and b.aura != b.id:
         parts.append(f"aura={b.aura}")
+    if b.aliases:
+        parts.append("aliases={" + ", ".join(str(a) for a in b.aliases) + "}")
     return "{" + ", ".join(parts) + "}"
 
 

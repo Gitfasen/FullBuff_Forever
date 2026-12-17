@@ -5,6 +5,8 @@ ns.Buffs = {
   [201] = {name="Food B", cat="FOOD", fx={STR=12}, lvl=30, aura=999},
   [202] = {name="Food C", cat="FOOD", fx={STR=20}, lvl=50, aura=999},
   [300] = {name="Oil", cat="WEAPON", fx={SPELL_DMG=8}, lvl=1, enchant=1803},
+  [1304452] = {name="Rallying Cry of the Dragonslayer", cat="WORLD", fx={AP=140}, lvl=0, aliases={22888, 355363}},
+  [1304594] = {name="Warchief's Blessing", cat="WORLD", fx={HP=300}, lvl=0, aliases={16609, 355366}},
 }
 """
 
@@ -204,3 +206,20 @@ def test_stale_default_ratios_include_rap_per_agi(addon):
     a = make(addon, {"InCombatLockdown": lambda: True, "UnitClass": lambda unit: ("Hunter", "HUNTER", 3)})
     s = a.eval("ns.PlayerState:Refresh()")
     assert s["stale"] is True and s["ratios"]["rapPerAgi"] == 2
+
+
+def test_world_buff_alias_aura_marks_buff_active(addon):
+    a = make(addon, {"C_UnitAuras.GetAuraDataByIndex": auras(
+        {"spellId": 22888, "name": "Rallying Cry of the Dragonslayer"},
+        {"spellId": 355366, "name": "Warchief's Blessing"})})
+    s = a.eval("ns.PlayerState:Refresh()")
+    assert s["active"][1304452] is True and s["active"][1304594] is True
+    assert s["activeAura"][1304452] == 22888 and s["activeAura"][1304594] == 355366
+    assert len(list(s["unknownAuras"].keys())) == 0
+
+
+def test_world_buff_own_id_still_active(addon):
+    a = make(addon, {"C_UnitAuras.GetAuraDataByIndex": auras(
+        {"spellId": 1304452, "name": "Rallying Cry of the Dragonslayer"})})
+    s = a.eval("ns.PlayerState:Refresh()")
+    assert s["active"][1304452] is True and s["active"][1304594] is None

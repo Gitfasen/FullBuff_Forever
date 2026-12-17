@@ -121,3 +121,15 @@ def test_self_only_and_aura_emitted_only_when_set(tmp_path):
     assert ns.Buffs[17538].selfOnly is None and ns.Buffs[17538].aura is None
     assert ns.Buffs[7].aura is None
     assert "selfOnly=false" not in text and text.count("aura=") == 1
+
+
+def test_aliases_emitted_only_when_set(tmp_path):
+    rc = Buff(id=1304452, name="Rallying Cry of the Dragonslayer", cat="WORLD", fx={"AP": 140},
+              dur=7200, lvl=0, excl="WORLD:Rallying Cry of the Dragonslayer", items=[], burst=False,
+              new=True, aliases=[22888, 355363])
+    emit_buffs({1304452: rc, 17538: mongoose()}, tmp_path / "Buffs.lua")
+    text = (tmp_path / "Buffs.lua").read_text(encoding="utf-8")
+    ns = run(tmp_path / "Buffs.lua")
+    assert list(ns.Buffs[1304452].aliases.values()) == [22888, 355363]
+    assert ns.Buffs[17538].aliases is None
+    assert text.count("aliases=") == 1

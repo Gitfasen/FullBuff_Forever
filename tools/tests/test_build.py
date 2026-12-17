@@ -26,10 +26,11 @@ COLUMNS = {
     "SkillLine": ["ID", "DisplayName_lang"],
 }
 ROWS = {
-    "SpellName": [[17538, "Elixir of the Mongoose"], [900001, "Boosted Mana Regeneration"]],
+    "SpellName": [[17538, "Elixir of the Mongoose"], [900001, "Boosted Mana Regeneration"],
+                  [900002, "Boosted Mana Regeneration"]],
     "SpellEffect": [[17538, 6, 29, 25, 1, 0, 0], [17538, 6, 290, 2, 0, 0, 0],
-                    [900001, 6, 29, 5, 1, 0, 0]],
-    "SpellMisc": [[17538, 0, 1], [900001, 0, 1]],
+                    [900001, 6, 29, 5, 1, 0, 0], [900002, 6, 4, 5, 0, 0, 0]],
+    "SpellMisc": [[17538, 0, 1], [900001, 0, 1], [900002, 0, 1]],
     "SpellDuration": [[1, 3600000]],
     "ItemEffect": [[1, 0, 17538]],
     "ItemXItemEffect": [[1, 13452]],
@@ -97,6 +98,8 @@ def test_build_offline_end_to_end(tmp_path):
     camp = ns.Buffs[900001]  # unclassified candidate matched by the camping page -> promoted
     assert camp.cat == "CAMPING"
     assert ns.Sources[900001][1].kind == "camping"
+    assert camp.aliases[1] == 900002 and camp.aliases[2] is None  # same-name dummy-aura copy
+    assert ns.Buffs[17538].aliases is None
     src = ns.Sources[17538][1]
     assert (src.kind, src.name, src.mapID, src.x, src.y) == ("vendor", "Kelsey Yance", 37, 0.272, 0.77)
     assert ns.Weights.WARRIOR[1] is not None

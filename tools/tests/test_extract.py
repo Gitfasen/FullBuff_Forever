@@ -1,5 +1,6 @@
 """extract_buffs tests on small in-memory tables built from real DB2 rows."""
-from tools.extract import extract_buffs
+from tools.extract import extract_buffs, world_aliases
+from tools.model import Buff
 
 
 def eff(spell, aura, value, misc=0, effect=6, trigger=0, period=0, misc_b=0):
@@ -238,6 +239,37 @@ def test_total_stat_pct_aura_137_uses_misc_b_stat_mask():
     fx = {b.id: b.fx for b in extract_buffs(t, set())[1]}
     assert fx == {1304772: {"INT_PCT": 10}, 1304753: {"STA_PCT": 15},
                   29140: {"STR_PCT": 10, "STA_PCT": 10}, 1: {"STAT_PCT": 7}, 2: {"SPI_PCT": 5}}
+
+
+def _world(sid, name, cat="WORLD"):
+    return Buff(id=sid, name=name, cat=cat, fx={"AP": 1}, dur=7200, lvl=0, excl=f"{cat}:{name}",
+                items=[], burst=False, new=True)
+
+
+def test_world_aliases_same_name_long_aura_variants():
+    rc = "Rallying Cry of the Dragonslayer"
+    t = tables({1304452: rc, 22888: rc, 355363: rc, 473477: rc, 5: "Other Name", 6: rc},
+               [eff(1304452, 99, 140), eff(22888, 4, 140), eff(355363, 99, 140),
+                eff(473477, 0, 0, effect=50),        # summons an object: no aura
+                eff(5, 99, 140), eff(6, 4, 10)],
+               {1304452: 7200, 22888: 7200, 355363: 7200, 473477: 7200, 5: 7200, 6: 180})
+    buffs = {1304452: _world(1304452, rc)}
+    world_aliases(buffs, t)
+    assert buffs[1304452].aliases == [22888, 355363]
+
+
+def test_world_aliases_skip_other_buffs_and_non_world_categories():
+    t = tables({10: "Boosted Stats", 11: "Boosted Stats", 12: "Boosted Stats",
+                20: "Elixir", 21: "Elixir"},
+               [eff(10, 137, 8, misc=-1), eff(11, 29, 13, misc=-1), eff(12, 29, 13, misc=-1),
+                eff(20, 29, 5), eff(21, 29, 5)],
+               {10: 3600, 11: 3600, 12: 3600, 20: 3600, 21: 3600})
+    buffs = {10: _world(10, "Boosted Stats", "CAMPING"), 11: _world(11, "Boosted Stats", "CAMPING"),
+             20: _world(20, "Elixir", "ELIXIR")}
+    world_aliases(buffs, t)
+    # the other same-name buff is never an alias; the spare copy goes to every same-name buff
+    assert buffs[10].aliases == [12] and buffs[11].aliases == [12]
+    assert buffs[20].aliases == []
 
 
 def test_armor_pct_aura_101():

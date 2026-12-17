@@ -23,6 +23,8 @@ PCT_STAT_AURAS = {137, 80}
 # e.g. Sayge's Dark Fortune of Intelligence: misc 0, mask 8); a non-zero mask wins over misc.
 AURA_TOTAL_STAT_PCT = 137
 ALL_STATS_MASK = 31
+AURA_DUMMY = 4            # Forever's vanilla copies of world buffs (Rallying Cry 22888) are dummies
+ALIAS_CATEGORIES = ("WORLD", "CAMPING")
 AURA_ARMOR_PCT = 101      # MOD_RESISTANCE_PCT; misc 1 = armor
 AURA_PERIODIC_ENERGIZE = 24
 AURA_MAX_POWER = 418
@@ -362,3 +364,29 @@ def extract_buffs(t: dict[str, list[dict]], era_spell_ids: set[int]) -> tuple[di
             unclassified.append(make(sid, None, spell_fx(sid), 0, []))
     return buffs, unclassified
 
+
+def world_aliases(buffs: dict[int, Buff], t: dict[str, list[dict]]) -> None:
+    """Set `aliases` on WORLD / CAMPING buffs: the other spell ids with exactly the same name
+    that last >= BURST_MAX and apply a stat or dummy aura. The server may apply any of them
+    (Rallying Cry of the Dragonslayer: 22888, 355363, 1304452). Ids that are buffs themselves
+    are never aliases (the two different "Boosted Stats" camps)."""
+    by_name: dict[str, list[int]] = defaultdict(list)
+    for r in t["SpellName"]:
+        by_name[r["Name_lang"]].append(_i(r, "ID"))
+    durations = {_i(r, "ID"): _i(r, "Duration") for r in t["SpellDuration"]}
+    spell_dur = {_i(r, "SpellID"): max(0, durations.get(_i(r, "DurationIndex"), 0)) // 1000
+                 for r in t["SpellMisc"] if _i(r, "DifficultyID") == 0}
+    effects: dict[int, list[dict]] = defaultdict(list)
+    for r in t["SpellEffect"]:
+        effects[_i(r, "SpellID")].append(r)
+
+    def same_buff(sid: int) -> bool:
+        if sid in buffs or spell_dur.get(sid, 0) < BURST_MAX:
+            return False
+        return any(_i(r, "Effect") in APPLY_EFFECTS
+                   and (_i(r, "EffectAura") == AURA_DUMMY or _spell_fx([r]))
+                   for r in effects.get(sid, []))
+
+    for b in buffs.values():
+        if b.cat in ALIAS_CATEGORIES:
+            b.aliases = sorted(s for s in by_name.get(b.name, []) if s != b.id and same_buff(s))
