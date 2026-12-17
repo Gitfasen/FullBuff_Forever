@@ -4,7 +4,8 @@
 # Buffs not derivable from item data. Sources with npc/object resolve to coordinates.
 # An include whose spell cannot be extracted may carry name/fx/dur (+ lvl) to synthesize it.
 include:
-  # --- World buffs: Forever's live copies (1304xxx); the vanilla ids are dummy auras here.
+  # --- World buffs: Forever's live copies (1304xxx). The same-name copies (vanilla dummy auras
+  #     such as 22888, stat copies such as 355363) become the buff's aliases (extract.world_aliases).
   - id: 1304452  # Rallying Cry of the Dragonslayer (Onyxia / Nefarian head)
     cat: WORLD
     sources:
