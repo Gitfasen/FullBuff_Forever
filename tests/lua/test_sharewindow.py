@@ -108,3 +108,40 @@ def test_popover_button_opens_window_for_shown_view(addon):
     assert a.eval("ns.UI.ShareWindow:IsOpen()") is True
     assert a.eval("ns.UI.ShareWindow:GetView()") is None
     assert a.errors() == []
+
+
+def test_escape_in_edit_box_closes_window(addon):
+    a = loaded(addon)
+    a.run("ns.UI.ShareWindow:Open(); local e = ns.UI.ShareWindow:GetEditBox(); e.__scripts.OnEscapePressed(e)")
+    assert a.eval("ns.UI.ShareWindow:IsOpen()") is False
+
+
+def test_text_not_reset_when_unchanged_and_rehighlight_on_click(addon):
+    a = loaded(addon)
+    a.run("ns.UI.ShareWindow:Open(); __st = 0; __hl = 0; local e = ns.UI.ShareWindow:GetEditBox(); "
+          "local st = e.SetText; e.SetText = function(s, t) __st = __st + 1; st(s, t) end; "
+          "e.HasFocus = function() return true end; e.HighlightText = function() __hl = __hl + 1 end")
+    a.run("ns.UI.ShareWindow:SetChecked(1, true)")  # already checked: same text
+    assert a.eval("__st") == 0
+    a.run("local c = ns.UI.ShareWindow:GetChecks()[2]; c:SetChecked(true); c.__scripts.OnClick(c)")
+    assert a.eval("__st") == 1 and a.eval("__hl") == 1
+
+
+def test_edit_box_height_follows_lines(addon):
+    a = loaded(addon)
+    a.run("ns.UI.ShareWindow:Open()")
+    h3 = a.eval("ns.UI.ShareWindow:GetEditBox():GetHeight()")
+    a.run("ns.UI.ShareWindow:SetChecked(3, true)")
+    assert a.eval("ns.UI.ShareWindow:GetEditBox():GetHeight()") >= h3 >= 60
+
+
+def test_open_window_follows_popover_view(addon):
+    a = loaded(addon)
+    a.run("ns.ViewModel.Views = function() return {{name='Tank', enabled=true}} end; "
+          "ns.GroupSets.Watch = function() end; ns.GroupSets.Unwatch = function() end; "
+          "ns.UI.Popover:Toggle(); ns.UI.ShareWindow:Open()")
+    assert text(a).startswith("FullBuff — Tester's")
+    a.run("ns.UI.Popover:SetView('Tank')")
+    assert a.eval("ns.UI.ShareWindow:GetView()") == "Tank"
+    assert "Tank's consumables" in text(a)
+    assert a.errors() == []

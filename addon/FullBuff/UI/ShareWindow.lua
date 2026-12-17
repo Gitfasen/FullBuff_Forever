@@ -58,11 +58,15 @@ function SW:GetText()
   return table.concat(lines, "\n")
 end
 
+-- The edit box is the scroll child of its own scroll frame, so it needs an explicit
+-- height: one chat-font line is about LINE_H, with a minimum of a few lines.
+local LINE_H, MIN_EDIT_H = 14, 60
 local function refreshText()
   if not editBox then return end
-  editBox:SetText(SW:GetText())
-  local h = editBox.GetHeight and editBox:GetHeight() or 0
-  if editBox.SetHeight and h < 60 then editBox:SetHeight(60) end
+  local text = SW:GetText()
+  if editBox:GetText() ~= text then editBox:SetText(text) end
+  local _, lines = text:gsub("\n", "\n")
+  editBox:SetHeight(math.max(MIN_EDIT_H, (lines + 1) * LINE_H + 8))
 end
 
 local function highlight()
@@ -95,6 +99,7 @@ local function layoutList()
         local ent = entries[self.fbIndex]
         if ent then ent.checked = self:GetChecked() and true or false end
         refreshText()
+        if editBox:HasFocus() then editBox:HighlightText() end
       end)
       checks[i] = c
     end
@@ -181,7 +186,10 @@ local function create()
   editBox:SetAutoFocus(false)
   editBox:SetFontObject("ChatFontNormal")
   editBox:SetWidth(WIDTH - 70)
-  editBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+  editBox:SetScript("OnEscapePressed", function(self)
+    self:ClearFocus()
+    frame:Hide()
+  end)
   editBox:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
   -- the text is only for copying: typed changes are reverted
   editBox:SetScript("OnTextChanged", function(self, userInput)

@@ -414,6 +414,8 @@ function Popover:SetView(name)
   viewing = name
   if name then ns.GroupSets:Watch(name) end
   if frame and frame:IsShown() then Popover:Refresh() end
+  -- an open share window follows the shown set
+  if ns.UI.ShareWindow and ns.UI.ShareWindow:IsOpen() then ns.UI.ShareWindow:Open(viewing) end
 end
 
 -- Fallback button: My set -> each FullBuff member -> back.
