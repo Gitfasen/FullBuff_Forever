@@ -229,3 +229,14 @@ def test_fallback_unwatches(addon):
     a.run("ns.GroupSets.users.Bob = nil; ns.ViewModel:Invalidate(); ns.UI.Popover:Refresh()")
     assert a.eval("ns.UI.Popover:GetViewing()") is None
     assert a.eval("ns.GroupSets.watching") is None
+
+
+def test_popover_shows_no_active_set_text(addon):
+    a = loaded(addon)
+    hello(a, "Bob")
+    msg(a, "SET", "Bob", "WARRIOR,2,60,;;")
+    a.run("ns.UI.Popover:Toggle(); ns.UI.Popover:SetView('Bob')")
+    a.run("""__txt = {}
+      local ls, used = ns.UI.Popover:GetLines()
+      for i = 1, used do if ls[i].name and ls[i].name.GetText then __txt[#__txt + 1] = ls[i].name:GetText() end end""")
+    assert "No active set" in list(a.eval("__txt").values())

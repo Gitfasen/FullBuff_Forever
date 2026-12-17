@@ -20,7 +20,9 @@ do
   if not ok then Comm.lastError = tostring(err) end
 end
 
--- Canonical player name: no realm part. Use for roster names too.
+-- Canonical player name (Ambiguate "none"): the realm part is dropped only for
+-- same-realm names; other-realm names keep "-Realm". Roster names must go through this
+-- too, so that they compare equal to normalized senders.
 function Comm.Normalize(name)
   if type(name) ~= "string" then return name end
   if Ambiguate then

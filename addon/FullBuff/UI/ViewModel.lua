@@ -175,7 +175,7 @@ function VM:BuildMember(name)
   local list, burst = d and d.rows or {}, d and d.burst or {}
   return {
     member = name, header = header, sets = {}, list = list, burst = burst,
-    waiting = d == nil, empty = d ~= nil and #list == 0 and #burst == 0,
+    waiting = d == nil, noSet = d ~= nil and d.noSet or nil, empty = d ~= nil and #list == 0 and #burst == 0,
     badge = 0, tooltip = { setName = header.setName, progress = 0, missing = {} },
   }
 end

@@ -181,7 +181,7 @@ function Popover:Refresh()
   if vm.empty then
     b, y = takeLine(y, "empty", SECTION_H)
     b.name:SetPoint("LEFT", 6, 0)
-    b.name:SetText(member and L.GROUP_EMPTY or L.SET_EMPTY)
+    b.name:SetText(member and (vm.noSet and L.GROUP_NO_SET or L.GROUP_EMPTY) or L.SET_EMPTY)
     if not member then
       b, y = takeLine(y, "options", SECTION_H)
       b.bg:SetColorTexture(1, 1, 1, 0.08)

@@ -115,6 +115,7 @@ L.GROUP_WAITING = "очікуємо дані…"
 L.GROUP_UPDATED_NOW = "оновлено щойно"
 L.GROUP_UPDATED_FMT = "оновлено %d хв тому"
 L.GROUP_EMPTY = "Цей набір порожній"
+L.GROUP_NO_SET = "Немає активного набору"
 
 L.OPT_SETS = "Набори бафів"
 L.SET_NEW = "Новий"

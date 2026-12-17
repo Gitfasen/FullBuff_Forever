@@ -117,6 +117,7 @@ L.GROUP_WAITING = "waiting for data…"
 L.GROUP_UPDATED_NOW = "updated just now"
 L.GROUP_UPDATED_FMT = "updated %d min ago"
 L.GROUP_EMPTY = "This set is empty"
+L.GROUP_NO_SET = "No active set"
 
 L.OPT_SETS = "Buff sets"
 L.SET_NEW = "New"

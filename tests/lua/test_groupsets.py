@@ -405,3 +405,99 @@ def test_debug_lists_users_and_last_error(addon):
     assert "Bob" in out and "v1.1.0" in out and "42s ago" in out
     assert "boom" in out and "users in group: 1" in out
     assert a.errors() == []
+
+
+def test_unknown_sender_triggers_one_roster_reread(addon):
+    a = loaded(addon)
+    group(a, ["Bob"])
+    a.run("__grp = {'Bob', 'Cy'}")  # Cy joined; GROUP_ROSTER_UPDATE not processed yet
+    msg(a, "HELLO", "Cy", "1.1.0")
+    assert [m["name"] for m in a.eval("ns.GroupSets:Members()").values()] == ["Cy"]
+    msg(a, "HELLO", "Mallory", "1.1.0")
+    assert [m["name"] for m in a.eval("ns.GroupSets:Members()").values()] == ["Cy"]
+
+
+def test_roster_skips_nil_and_unknown_names(addon):
+    a = loaded(addon)
+    group(a, ["Bob"])
+    a.run("UNKNOWNOBJECT = 'Unknown'")
+    group(a, ["Bob", "Unknown", "Cy"])
+    a.mock("GetNumGroupMembers", "function() return 5 end")  # party4 is nil
+    a.fire_event("GROUP_ROSTER_UPDATE")
+    assert sorted(a.eval("ns.GroupSets:Roster()").keys()) == ["Bob", "Cy"]
+
+
+def test_cross_realm_roster_matches_sender(addon):
+    a = loaded(addon)
+    group(a, ["Bob"])
+    a.run("__grp = {'Bob-Other'}")
+    a.mock("Ambiguate", "function(n) return (tostring(n):gsub('%-Home$', '')) end")
+    a.mock("GetUnitName", "function(u, full) local i = tonumber(u:match('^party(%d+)$')); return i and __grp[i] or nil end")
+    a.mock("UnitName", "function(u) if u == 'player' then return 'Tester' end local i = tonumber(u:match('^party(%d+)$')); local n = i and __grp[i]; if n then return n:match('^[^%-]+'), n:match('%-(.+)$') end end")
+    a.fire_event("GROUP_ROSTER_UPDATE")
+    assert list(a.eval("ns.GroupSets:Roster()").keys()) == ["Bob-Other"]
+    msg(a, "HELLO", "Bob-Other", "1.1.0")
+    assert [m["name"] for m in a.eval("ns.GroupSets:Members()").values()] == ["Bob-Other"]
+    msg(a, "SET", "Bob-Other", set_payload(a))
+    assert a.eval("ns.GroupSets:Get('Bob-Other')")["class"] == "WARRIOR"
+    assert a.errors() == []
+
+
+def test_hello_version_is_cleaned_and_capped(addon):
+    a = loaded(addon)
+    group(a, ["Bob"])
+    msg(a, "HELLO", "Bob", "|cffff0000" + "x" * 40 + "|r")
+    v = a.eval("ns.GroupSets:Members()")[1]["version"]
+    assert "|" not in v and len(v) == 16 and v == "x" * 16
+
+
+def test_level_and_bag_counts_are_clamped(addon):
+    a = loaded(addon)
+    group(a, ["Bob"])
+    msg(a, "SET", "Bob", "WARRIOR,2,99999,Raid;1:A:123456,2:M:0;5:70000")
+    g = a.eval("ns.GroupSets:Get('Bob')")
+    assert g["level"] == 255
+    assert [r["bagCount"] for r in g["rows"].values() if r["buffId"] == 1] == [9999]
+    assert list(g["burst"].values())[0]["bagCount"] == 9999
+
+
+def test_group_event_fires_when_roster_changes_without_fullbuff(addon):
+    a = loaded(addon)
+    group(a, ["Bob"])
+    a.run("__n = 0; ns.Events:On('FULLBUFF_GROUP', function() __n = __n + 1 end)")
+    group(a, ["Bob", "Cy"])
+    assert a.eval("__n") == 1
+    a.fire_event("GROUP_ROSTER_UPDATE")  # unchanged
+    assert a.eval("__n") == 1
+    group(a, ["Bob"])
+    assert a.eval("__n") == 2
+
+
+def test_req_without_active_set_answers_with_empty_set(addon):
+    a = loaded(addon)
+    group(a, ["Bob"])
+    msg(a, "HELLO", "Bob", "1.1.0")
+    a.advance(30)
+    a.run("ns.Sets.Active = function() return nil end; __sent = {}")
+    msg(a, "REQ", "Bob", "Tester")
+    s = sets_sent(a)
+    assert len(s) == 1
+    dec = a.eval("ns.Comm.Decode(%r)" % s[0].split("|SET|", 1)[1])
+    assert dec["name"] == "" and len(dec["rows"]) == 0 and len(dec["burst"]) == 0
+
+
+def test_received_empty_set_is_marked_no_set(addon):
+    a = loaded(addon)
+    group(a, ["Bob"])
+    msg(a, "SET", "Bob", "WARRIOR,2,60,;;")
+    assert a.eval("ns.GroupSets:Get('Bob').noSet") is True
+    assert a.eval("ns.ViewModel:Get('Bob').noSet") is True
+    msg(a, "SET", "Bob", "WARRIOR,2,60,Raid;;")
+    assert a.eval("ns.GroupSets:Get('Bob').noSet") is not True
+
+
+def test_no_set_string_localized(addon):
+    a = addon()
+    a.load_addon()
+    assert a.eval("ns.Locales.enUS.GROUP_NO_SET")
+    assert re.search("[Ѐ-ӿ]", a.eval("ns.Locales.ukUA.GROUP_NO_SET"))

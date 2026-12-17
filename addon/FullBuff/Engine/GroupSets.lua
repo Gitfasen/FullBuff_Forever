@@ -44,6 +44,18 @@ end
 
 local function inGroup() return ns.Comm.Channel() ~= nil end
 
+-- "Name" or "Name-Realm" of a unit (nil when unreadable).
+local function unitFullName(unit)
+  if GetUnitName then
+    local ok, n = pcall(GetUnitName, unit, true)
+    if ok and type(n) == "string" and n ~= "" then return n end
+  end
+  local n, realm = UnitName(unit)
+  if type(n) ~= "string" then return nil end
+  if type(realm) == "string" and realm ~= "" then return n .. "-" .. realm end
+  return n
+end
+
 -- Other group members, cached per GROUP_ROSTER_UPDATE / PLAYER_ENTERING_WORLD.
 local function readRoster()
   local set = {}
@@ -54,10 +66,12 @@ local function readRoster()
   local prefix = raid and "raid" or "party"
   local last = raid and n or (n - 1)
   for i = 1, last do
-    local name = UnitName(prefix .. i)
-    if name then
+    local name = unitFullName(prefix .. i)
+    if name and name ~= "" then
+      -- same normalization as incoming senders (Comm.Normalize), so the names agree
       name = ns.Comm.Normalize(name)
-      if name ~= mine then set[name] = true end
+      local base = name:match("^[^%-]+")
+      if name ~= mine and base ~= "Unknown" and base ~= UNKNOWNOBJECT then set[name] = true end
     end
   end
   return set
@@ -77,7 +91,17 @@ local function roster()
   return GroupSets.rosterSet
 end
 
-local function inRoster(name) return roster()[name] == true end
+local lastReread
+-- Is `name` a group member? An unknown name re-reads the roster once (throttled) before
+-- giving up: a message can arrive before GROUP_ROSTER_UPDATE was processed.
+local function inRoster(name)
+  if roster()[name] == true then return true end
+  local now = GetTime()
+  if lastReread and now - lastReread < 1 then return false end
+  lastReread = now
+  GroupSets.rosterSet = readRoster()
+  return GroupSets.rosterSet[name] == true
+end
 
 local function changed() ns.Events:Fire("FULLBUFF_GROUP") end
 
@@ -105,6 +129,15 @@ function GroupSets:BuildOwn()
   })
 end
 
+function GroupSets:BuildEmpty()
+  local ok, payload = pcall(function()
+    local state = ns.PlayerState:Get()
+    return ns.Comm.Encode({ class = state.class, spec = state.spec or 0, level = state.level or 0,
+      name = "", rows = {}, burst = {} })
+  end)
+  return ok and payload or nil
+end
+
 local function sendSet()
   if GroupSets.pushPending then return end -- the pending send will carry fresh data
   local now = GetTime()
@@ -122,6 +155,8 @@ local function sendSet()
     ns.Comm.lastError = tostring(payload)
     return
   end
+  -- no active set: answer with an empty SET so viewers show "no set" instead of waiting
+  payload = payload or GroupSets:BuildEmpty()
   if not payload then return end
   GroupSets.lastSent = now
   ns.Comm:Send("SET", payload)
@@ -174,10 +209,16 @@ local function iconFor(buff)
 end
 
 -- Remove UI escape sequences (colors, textures, hyperlinks, ...) from received text.
-local function clean(text)
+local function clean(text, max)
   text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|T.-|t", ""):gsub("|H.-|h", "")
     :gsub("|K.-|k", ""):gsub("|A.-|a", ""):gsub("|", "")
-  return (text:sub(1, 64))
+  return (text:sub(1, max or 64))
+end
+
+local function clamp(n, lo, hi)
+  n = tonumber(n)
+  if not n then return nil end
+  return math.max(lo, math.min(hi, n))
 end
 
 -- decoded SET -> data in the SetTracker row shape
@@ -197,7 +238,7 @@ local function build(dec)
       icon = iconFor(buff),
       -- base fx: the rank is not transmitted
       valueText = (buff and status ~= "UNAVAILABLE") and ns.ViewModel.FormatFx(buff.fx) or "",
-      status = status, bagCount = r.bag or 0,
+      status = status, bagCount = clamp(r.bag, 0, 9999) or 0,
     }
   end
   table.sort(rows, function(a, b)
@@ -212,10 +253,11 @@ local function build(dec)
   for k, b in ipairs(dec.burst) do
     if k > MAX_BURST then break end
     local buff = buffs[b.id]
-    if buff and b.bag == 0 then missing = missing + 1 end
+    local bag = clamp(b.bag, 0, 9999)
+    if buff and bag == 0 then missing = missing + 1 end
     burst[#burst + 1] = {
       buffId = b.id, name = buff and buff.name or ("#" .. b.id), icon = iconFor(buff),
-      bagCount = b.bag, unavailable = (not buff) or nil,
+      bagCount = bag, unavailable = (not buff) or nil,
     }
   end
   return rows, burst, missing, unavailable
@@ -245,7 +287,8 @@ end
 
 local function onHello(sender, payload)
   if not inRoster(sender) then return end
-  register(sender, payload ~= "" and payload or "?")
+  local v = clean(payload, 16)
+  register(sender, v ~= "" and v or "?")
 end
 
 local function onSet(sender, payload)
@@ -256,10 +299,11 @@ local function onSet(sender, payload)
   local rows, burst, missing, unavailable = build(dec)
   u.data = {
     class = CLASSES[dec.class] and dec.class or nil, spec = (function(n) return n and n >= 1 and n <= 3 and math.floor(n) == n and n or nil end)(tonumber(dec.spec)),
-    level = dec.level, setName = clean(dec.name),
+    level = clamp(dec.level, 0, 255), setName = clean(dec.name),
     rows = rows, burst = burst, missingCount = missing, unavailableCount = unavailable,
     updatedAt = GetTime(),
   }
+  u.data.noSet = (u.data.setName == "" and #rows == 0 and #burst == 0) or nil
   if new then replyHello() end
   changed()
 end
@@ -360,7 +404,8 @@ local function onRoster()
   for name in pairs(GroupSets.watchers) do
     if not present[name] then GroupSets.watchers[name] = nil end
   end
-  if any then changed() end
+  -- the View control also depends on non-FullBuff members, so a key change counts too
+  if any or (prevKey or "") ~= GroupSets.rosterKey then changed() end
   if GroupSets.rosterKey ~= prevKey then scheduleHello() end
 end
 
