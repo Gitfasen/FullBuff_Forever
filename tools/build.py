@@ -22,7 +22,7 @@ from tools.sources.questie import (apply_acquisition_levels, attach_sources, rou
 
 ROOT = Path(__file__).resolve().parent.parent
 ERA_BUILD = "1.15.9.70003"
-DEFAULT_QUESTIE = Path(r"C:\Program Files (x86)\World of Warcraft\_classic_beta_"
+DEFAULT_QUESTIE = Path(r"C:\Program Files (x86)\World of Warcraft\_forever_"
                        r"\Interface\AddOns\QuestieDB\QuestieDB_Forever.toc")
 
 
@@ -48,7 +48,7 @@ def _load_site(cache: Path, offline: bool) -> tuple[str, dict]:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="build.py")
-    ap.add_argument("--build", required=True, help="Forever DB2 build, e.g. 1.60.1.70338")
+    ap.add_argument("--build", required=True, help="Forever DB2 build, e.g. 1.60.1.71427")
     ap.add_argument("--questie", type=Path, default=DEFAULT_QUESTIE, help="QuestieDB_Forever.toc path")
     ap.add_argument("--offline", action="store_true", help="use caches only, no network")
     ap.add_argument("--out", type=Path, default=ROOT / "addon" / "FullBuff" / "Data")

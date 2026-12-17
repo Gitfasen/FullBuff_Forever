@@ -9,11 +9,11 @@ FullBuff is a World of Warcraft: Forever addon that shows which consumable, worl
 
 ## Build the database
 
-    python tools/build.py --build 1.60.1.70338
+    python tools/build.py --build 1.60.1.71427
 
 This fetches the DB2 tables and site data into `tools/.cache`, regenerates `addon/FullBuff/Data`, and writes `tools/out/build_report.md`. Use `--offline` to build from the caches only, without any network access (the caches must have been filled by an earlier online run):
 
-    python tools/build.py --build 1.60.1.70338 --offline
+    python tools/build.py --build 1.60.1.71427 --offline
 
 ## Install
 
