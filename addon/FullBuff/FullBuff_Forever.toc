@@ -40,6 +40,7 @@ UI\SetDropdown.lua
 UI\ViewDropdown.lua
 UI\Launcher.lua
 UI\ItemSearch.lua
+UI\ShareWindow.lua
 UI\Popover.lua
 UI\DetailCard.lua
 UI\SettingsWindow.lua

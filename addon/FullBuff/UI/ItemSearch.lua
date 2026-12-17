@@ -77,6 +77,17 @@ function ItemSearch:SearchBuff(buffId)
   return route(name, link)
 end
 
+-- Cached item name of the buff's first item, or nil (a load is requested when uncached).
+function ItemSearch:ItemName(buffId)
+  local itemId = itemIdFor(buffId)
+  if not itemId then return nil end
+  local name = nameAndLink(itemId)
+  if not name and C_Item and C_Item.RequestLoadItemDataByID then
+    pcall(C_Item.RequestLoadItemDataByID, itemId)
+  end
+  return name
+end
+
 function ItemSearch:HasItem(buffId)
   return itemIdFor(buffId) ~= nil
 end

@@ -13,6 +13,7 @@ local STAT_H, SECTION_H, ITEM_H = 16, 22, 32
 local RED = "|cffff2020"
 
 local CHECK = ns.UI.MARK_CHECK
+local shareButton
 local frame, scroll, content, staleText, titleText, headerText, setButton, setDropdown, viewDropdown, viewButton
 local viewing -- nil = own set, else the group member whose set is shown
 local pool, used = {}, 0
@@ -120,6 +121,7 @@ function Popover:Refresh()
   local member = vm.member ~= nil
   local L = ns.L
   titleText:SetText(L.TITLE)
+  if shareButton then shareButton:SetText(L.SHARE_BUTTON) end
   if setDropdown then
     ns.UI.SetDropdown.Refresh(setDropdown)
   else
@@ -336,7 +338,14 @@ local function create()
 
   scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
   scroll:SetPoint("TOPLEFT", 14, -78)
-  scroll:SetPoint("BOTTOMRIGHT", -30, 14)
+  scroll:SetPoint("BOTTOMRIGHT", -30, 40)
+  shareButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  shareButton:SetSize(160, 22)
+  shareButton:SetPoint("BOTTOMLEFT", 16, 12)
+  shareButton:SetText(ns.L.SHARE_BUTTON)
+  shareButton:SetScript("OnClick", function()
+    if ns.UI.ShareWindow then ns.UI.ShareWindow:Open(viewing) end
+  end)
   content = CreateFrame("Frame", nil, scroll)
   content:SetSize(WIDTH - 50, 1)
   scroll:SetScrollChild(content)
@@ -427,6 +436,7 @@ end
 function Popover:GetViewing() return viewing end
 function Popover:GetViewDropdown() return viewDropdown end
 function Popover:GetViewButton() return viewButton end
+function Popover:GetShareButton() return shareButton end
 function Popover:GetLines() return pool, used end
 function Popover:GetSetButton() return setButton end
 function Popover:GetSetDropdown() return setDropdown end

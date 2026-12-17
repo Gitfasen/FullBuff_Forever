@@ -1,0 +1,110 @@
+"""Share consumables window (UI/ShareWindow.lua)."""
+
+SETUP = """
+ns.Buffs = {[1]={name='One', items={100}}, [2]={name='Two', items={}}, [3]={name='Three', items={300}},
+            [4]={name='Four', items={400}}}
+__names = {[100] = 'Elixir of Might', [400] = 'Flask of Four'}
+C_Item = {GetItemNameByID = function(id) return __names[id] end,
+          RequestLoadItemDataByID = function(id) __reqs = (__reqs or '') .. id .. ',' end}
+GetItemInfo = function(id) return __names[id] end
+VM = {
+  header = {rows = {}}, sets = {}, list = {
+    {buffId = 1, name = 'One', status = 'MISSING', bagCount = 0},
+    {buffId = 2, name = 'Two', status = 'MISSING', bagCount = 0},
+    {buffId = 3, name = 'Three', status = 'ACTIVE', bagCount = 1},
+  },
+  burst = { {buffId = 4, name = 'Four', bagCount = 0}, },
+}
+ns.ViewModel.Get = function(_, v) VM.member = v; return VM end
+"""
+
+
+def loaded(addon):
+    a = addon()
+    a.load_addon()
+    a.run(SETUP)
+    return a
+
+
+def text(a):
+    return a.eval("ns.UI.ShareWindow:GetText()")
+
+
+def test_lists_item_rows_and_burst(addon):
+    a = loaded(addon)
+    a.run("ns.UI.ShareWindow:Open()")
+    assert a.eval("ns.UI.ShareWindow:IsOpen()") is True
+    ents = a.eval("(function() local t = {} for i, e in ipairs(ns.UI.ShareWindow:GetEntries()) do "
+                  "t[i] = e.buffId .. ':' .. tostring(e.checked) end return t end)()")
+    # buff 2 has no item: excluded; missing checked, active not
+    assert list(ents.values()) == ["1:true", "3:false", "4:true"]
+    assert a.errors() == []
+
+
+def test_text_format_and_uncached_fallback(addon):
+    a = loaded(addon)
+    a.run("ns.UI.ShareWindow:Open()")
+    # buff 3's item is not cached -> buff name; unchecked so not listed
+    assert text(a) == "FullBuff — Tester's consumables:\nElixir of Might x1\nFlask of Four x1"
+    a.run("ns.UI.ShareWindow:SetChecked(3, true)")
+    assert text(a).split("\n") == ["FullBuff \u2014 Tester's consumables:", "Elixir of Might x1", "Three x1", "Flask of Four x1"]
+    assert "300," in a.eval("__reqs")
+    # item data arrives
+    a.run("__names[300] = 'Potion of Three'")
+    a.fire_event("GET_ITEM_INFO_RECEIVED", 300, True)
+    assert "Potion of Three x1" in text(a).split("\n")
+
+
+def test_member_name_in_header(addon):
+    a = loaded(addon)
+    a.run("ns.UI.ShareWindow:Open('Tank')")
+    assert text(a).startswith("FullBuff — Tank's consumables:\n")
+    a.run("ns.SetLanguage('uk'); ns.UI.ShareWindow:Open('Tank')")
+    assert text(a).startswith("FullBuff — витратні матеріали Tank:\n")
+
+
+def test_select_all_none_and_checkbox_click(addon):
+    a = loaded(addon)
+    a.run("ns.UI.ShareWindow:Open()")
+    a.run("local b = ns.UI.ShareWindow:GetButton('all'); b.__scripts.OnClick(b)")
+    assert text(a).count(" x1") == 3
+    a.run("local b = ns.UI.ShareWindow:GetButton('none'); b.__scripts.OnClick(b)")
+    assert text(a) == "FullBuff — Tester's consumables:"
+    a.run("local c = ns.UI.ShareWindow:GetChecks()[1]; c:SetChecked(true); c.__scripts.OnClick(c)")
+    assert text(a).endswith("\nElixir of Might x1")
+
+
+def test_highlight_on_focus_and_show(addon):
+    a = loaded(addon)
+    a.run("ns.UI.ShareWindow:Open(); __hl = 0; local e = ns.UI.ShareWindow:GetEditBox(); "
+          "e.HighlightText = function() __hl = __hl + 1 end; "
+          "e.__scripts.OnEditFocusGained(e)")
+    assert a.eval("__hl") == 1
+    a.run("ns.UI.ShareWindow:Close(); ns.UI.ShareWindow:Open()")
+    assert a.eval("__hl") == 2
+
+
+def test_edit_box_text_is_readonly(addon):
+    a = loaded(addon)
+    a.run("ns.UI.ShareWindow:Open()")
+    before = text(a)
+    a.run("local e = ns.UI.ShareWindow:GetEditBox(); e:SetText('junk'); e.__scripts.OnTextChanged(e, true)")
+    assert a.eval("ns.UI.ShareWindow:GetEditBox():GetText()") == before
+
+
+def test_escape_closes_and_hint(addon):
+    a = loaded(addon)
+    a.run("ns.UI.ShareWindow:Open()")
+    assert "FullBuffShareWindow" in list(a.eval("UISpecialFrames").values())
+    assert a.eval("ns.UI.ShareWindow:GetHint():GetText()") == "Press Ctrl+C to copy"
+    a.run("ns.SetLanguage('uk')")
+    assert a.eval("ns.UI.ShareWindow:GetHint():GetText()") == "Натисніть Ctrl+C, щоб скопіювати"
+
+
+def test_popover_button_opens_window_for_shown_view(addon):
+    a = loaded(addon)
+    a.run("ns.UI.Popover:Toggle()")
+    a.run("local b = ns.UI.Popover:GetShareButton(); b.__scripts.OnClick(b)")
+    assert a.eval("ns.UI.ShareWindow:IsOpen()") is True
+    assert a.eval("ns.UI.ShareWindow:GetView()") is None
+    assert a.errors() == []
