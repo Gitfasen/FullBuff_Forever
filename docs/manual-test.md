@@ -44,7 +44,7 @@ Install: `powershell -ExecutionPolicy Bypass -File tools/install_junction.ps1` (
 - [ ] Changing a pick in the editor updates the popover list and the set maximum (pending user verification)
 - [ ] "Show all stats" adds extra stat rows; the icon scale slider resizes the launcher between 0.5 and 2.0; "Reset position" re-anchors it (pending user verification)
 - [ ] "Українська" (settings window or `/fullbuff lang uk`) turns the whole UI, the card and pin tooltips Ukrainian at once with no overflow; "English" reverts; it survives `/reload` (pending user verification)
-- [ ] `/fullbuff` toggles the popover, `/fullbuff options` opens the settings window, `/fullbuff reset` resets the launcher position, `/fullbuff debug` lists unknown auras and stale state, an unknown subcommand prints usage (pending user verification)
+- [ ] `/fullbuff` toggles the popover, `/fullbuff options` opens the settings window, `/fullbuff reset` resets the launcher position, `/fullbuff debug` lists unknown auras, stale state, FullBuff users in the group and the last send error, an unknown subcommand prints usage (pending user verification)
 - [ ] The settings window has no overlap or overflow in both languages (pending user verification)
 
 ## 6. Combat, instances and stale behaviour
