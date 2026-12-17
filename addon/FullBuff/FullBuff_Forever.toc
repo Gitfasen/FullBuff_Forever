@@ -31,6 +31,7 @@ Engine\Scoring.lua
 Engine\MaxCalc.lua
 Engine\Sets.lua
 Engine\SetTracker.lua
+Engine\GroupSets.lua
 
 Systems\MapPins.lua
 

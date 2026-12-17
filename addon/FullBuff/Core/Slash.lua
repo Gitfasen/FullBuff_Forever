@@ -20,6 +20,13 @@ local function showDebug()
   local state = ns.PlayerState:Get()
   say("FullBuff: " .. string.format(L.DEBUG_STALE, state.stale and L.DEBUG_YES or L.DEBUG_NO))
   if ns.Bags.noContainerApi then say(L.DEBUG_NO_BAG_API) end
+  local users = ns.GroupSets and ns.GroupSets:Users() or {}
+  say(string.format(L.DEBUG_USERS_HEADER, #users))
+  for _, u in ipairs(users) do
+    say(string.format(L.DEBUG_USER_LINE, u.name, tostring(u.version or "?"),
+      math.max(0, math.floor(GetTime() - (u.lastSeen or 0)))))
+  end
+  if ns.Comm and ns.Comm.lastError then say(string.format(L.DEBUG_LAST_ERROR, ns.Comm.lastError)) end
   local ids = {}
   for id in pairs(state.unknownAuras or {}) do ids[#ids + 1] = id end
   table.sort(ids)
