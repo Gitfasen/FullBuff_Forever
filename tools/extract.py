@@ -19,6 +19,10 @@ MULTI_AURAS = {290: ("CRIT", "SPELL_CRIT")}
 ARMOR_AURAS = {22, 674}   # MOD_RESISTANCE / Forever's armor aura (Mark of the Wild); misc 1 = armor
 # MOD_TOTAL_STAT_PERCENTAGE / MOD_PERCENT_STAT: misc -1 = all stats, 0..4 = one stat
 PCT_STAT_AURAS = {137, 80}
+# Build 1.60.1.71427 gives 137 the stat as a bit mask in MiscValue_1 (1 << stat index, 31 = all;
+# e.g. Sayge's Dark Fortune of Intelligence: misc 0, mask 8); a non-zero mask wins over misc.
+AURA_TOTAL_STAT_PCT = 137
+ALL_STATS_MASK = 31
 AURA_ARMOR_PCT = 101      # MOD_RESISTANCE_PCT; misc 1 = armor
 AURA_PERIODIC_ENERGIZE = 24
 AURA_MAX_POWER = 418
@@ -74,6 +78,13 @@ def _spell_fx(effects: list[dict]) -> dict[str, float]:
         elif aura in ARMOR_AURAS:
             if misc == 1:
                 fx["ARMOR"] += val
+        elif aura == AURA_TOTAL_STAT_PCT and (mask := _i(r, "EffectMiscValue_1") & ALL_STATS_MASK):
+            if mask == ALL_STATS_MASK:
+                fx["STAT_PCT"] += val
+            else:
+                for k in PRIMARY:
+                    if mask & (1 << k):
+                        fx[PRIMARY[k] + "_PCT"] += val
         elif aura in PCT_STAT_AURAS:
             if misc == -1:
                 fx["STAT_PCT"] += val
@@ -350,3 +361,4 @@ def extract_buffs(t: dict[str, list[dict]], era_spell_ids: set[int]) -> tuple[di
         if dur_of(sid) >= BURST_MAX and not excluded(sid) and spell_fx(sid):
             unclassified.append(make(sid, None, spell_fx(sid), 0, []))
     return buffs, unclassified
+

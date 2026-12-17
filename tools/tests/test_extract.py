@@ -2,9 +2,10 @@
 from tools.extract import extract_buffs
 
 
-def eff(spell, aura, value, misc=0, effect=6, trigger=0, period=0):
+def eff(spell, aura, value, misc=0, effect=6, trigger=0, period=0, misc_b=0):
     return {"SpellID": str(spell), "Effect": str(effect), "EffectAura": str(aura),
             "EffectBasePointsF": str(value), "EffectMiscValue_0": str(misc),
+            "EffectMiscValue_1": str(misc_b),
             "EffectTriggerSpell": str(trigger), "EffectAuraPeriod": str(period)}
 
 
@@ -223,6 +224,20 @@ def test_percent_stat_auras():
     assert buffs[20217].fx == {"STAT_PCT": 10}
     assert {b.id: b.fx for b in unclassified} == {1304753: {"STA_PCT": 15}, 1304782: {"STR_PCT": 10},
                                                  9: {"STAT_PCT": 5}}
+
+
+def test_total_stat_pct_aura_137_uses_misc_b_stat_mask():
+    # Build 1.60.1.71427 moved Sayge's fortunes to aura 137 with MiscValue_0 = 0 and the
+    # stat as a bit mask in MiscValue_1 (1 STR, 2 AGI, 4 STA, 8 INT, 16 SPI, 31 all).
+    t = tables({1304772: "Sayge's Dark Fortune of Intelligence", 1304753: "Mol'dar's Moxie",
+                29140: "Vitality", 1: "All Masked", 2: "Spirit Masked"},
+               [eff(1304772, 137, 10, misc=0, misc_b=8), eff(1304753, 137, 15, misc=2, misc_b=4),
+                eff(29140, 137, 10, misc=2, misc_b=5), eff(1, 137, 7, misc=-1, misc_b=31),
+                eff(2, 137, 5, misc=4, misc_b=16)],
+               {1304772: 7200, 1304753: 7200, 29140: 7200, 1: 7200, 2: 7200})
+    fx = {b.id: b.fx for b in extract_buffs(t, set())[1]}
+    assert fx == {1304772: {"INT_PCT": 10}, 1304753: {"STA_PCT": 15},
+                  29140: {"STR_PCT": 10, "STA_PCT": 10}, 1: {"STAT_PCT": 7}, 2: {"SPI_PCT": 5}}
 
 
 def test_armor_pct_aura_101():
