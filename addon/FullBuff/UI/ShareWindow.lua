@@ -64,7 +64,11 @@ local LINE_H, MIN_EDIT_H = 14, 60
 local function refreshText()
   if not editBox then return end
   local text = SW:GetText()
-  if editBox:GetText() ~= text then editBox:SetText(text) end
+  if editBox:GetText() ~= text then
+    editBox:SetText(text)
+    -- SetText drops the selection: keep the text ready for Ctrl+C while the box has focus
+    if editBox:HasFocus() then editBox:HighlightText() end
+  end
   local _, lines = text:gsub("\n", "\n")
   editBox:SetHeight(math.max(MIN_EDIT_H, (lines + 1) * LINE_H + 8))
 end
@@ -99,7 +103,6 @@ local function layoutList()
         local ent = entries[self.fbIndex]
         if ent then ent.checked = self:GetChecked() and true or false end
         refreshText()
-        if editBox:HasFocus() then editBox:HighlightText() end
       end)
       checks[i] = c
     end
@@ -122,6 +125,19 @@ end
 
 local function setAll(v)
   for _, e in ipairs(entries) do e.checked = v end
+  refreshAll()
+end
+
+-- Re-read the entries of the current view (the data changed while the window is open),
+-- keeping the user's checkbox choice for entries that still exist.
+local function recollect()
+  local old = {}
+  for _, e in ipairs(entries) do old[e.buffId] = e.checked end
+  local list = collect(view)
+  for _, e in ipairs(list) do
+    if old[e.buffId] ~= nil then e.checked = old[e.buffId] end
+  end
+  entries = list
   refreshAll()
 end
 
@@ -243,6 +259,11 @@ ns.Events:On("GET_ITEM_INFO_RECEIVED", function(itemId)
     end
   end
 end)
+for _, ev in ipairs({ "FULLBUFF_GROUP", "FULLBUFF_SET", "FULLBUFF_STATE", "FULLBUFF_BAGS" }) do
+  ns.Events:On(ev, function()
+    if SW:IsOpen() then recollect() end
+  end)
+end
 ns.Events:On("FULLBUFF_LANGUAGE", function()
   if frame then
     applyLabels()

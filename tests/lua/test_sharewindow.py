@@ -130,9 +130,13 @@ def test_text_not_reset_when_unchanged_and_rehighlight_on_click(addon):
 def test_edit_box_height_follows_lines(addon):
     a = loaded(addon)
     a.run("ns.UI.ShareWindow:Open()")
-    h3 = a.eval("ns.UI.ShareWindow:GetEditBox():GetHeight()")
-    a.run("ns.UI.ShareWindow:SetChecked(3, true)")
-    assert a.eval("ns.UI.ShareWindow:GetEditBox():GetHeight()") >= h3 >= 60
+    h = a.eval("ns.UI.ShareWindow:GetEditBox():GetHeight()")
+    assert h == 60  # header + 2 lines: still the minimum
+    a.run("ns.UI.ShareWindow:SetChecked(3, true)")  # header + 3 lines: past the minimum
+    h4 = a.eval("ns.UI.ShareWindow:GetEditBox():GetHeight()")
+    assert h4 > h
+    a.run("ns.UI.ShareWindow:SetChecked(3, false)")
+    assert a.eval("ns.UI.ShareWindow:GetEditBox():GetHeight()") == h
 
 
 def test_open_window_follows_popover_view(addon):
@@ -156,3 +160,45 @@ def test_unrelated_item_info_does_not_rebuild(addon):
     assert a.eval("__n") == 0
     a.fire_event("GET_ITEM_INFO_RECEIVED", 100, True)
     assert a.eval("__n") == 1
+
+
+def ents(a):
+    t = a.eval("(function() local t = {} for i, e in ipairs(ns.UI.ShareWindow:GetEntries()) do "
+               "t[i] = e.buffId .. ':' .. tostring(e.checked) end return t end)()")
+    return list(t.values())
+
+
+def test_open_window_refreshes_on_events_keeping_choices(addon):
+    a = loaded(addon)
+    a.run("ns.UI.ShareWindow:Open(); ns.UI.ShareWindow:SetChecked(1, false)")
+    assert ents(a) == ["1:false", "3:false", "4:true"]
+    # buff 3 now missing (new default would be true but the user choice stays false for 1);
+    # a new missing buff 5 appears, buff 4 disappears
+    a.run("""ns.Buffs[5] = {name='Five', items={500}}
+      VM.list[#VM.list + 1] = {buffId = 5, name = 'Five', status = 'MISSING', bagCount = 0}
+      VM.burst = {}""")
+    a.run("ns.Events:Fire('FULLBUFF_SET')")
+    assert ents(a) == ["1:false", "3:false", "5:true"]
+    for ev in ("FULLBUFF_GROUP", "FULLBUFF_STATE", "FULLBUFF_BAGS"):
+        a.run("VM.list[1].status = 'ACTIVE'")
+        a.run("ns.Events:Fire('%s')" % ev)
+        assert ents(a) == ["1:false", "3:false", "5:true"]
+
+
+def test_closed_window_ignores_group_events(addon):
+    a = loaded(addon)
+    a.run("ns.UI.ShareWindow:Open(); ns.UI.ShareWindow:Close(); VM.list[1].buffId = 4")
+    a.run("ns.Events:Fire('FULLBUFF_SET'); ns.Events:Fire('FULLBUFF_GROUP')")
+    assert ents(a) == ["1:true", "3:false", "4:true"]
+
+
+def test_select_all_none_rehighlights_when_focused(addon):
+    a = loaded(addon)
+    a.run("ns.UI.ShareWindow:Open(); __hl = 0; local e = ns.UI.ShareWindow:GetEditBox(); "
+          "e.HasFocus = function() return true end; e.HighlightText = function() __hl = __hl + 1 end")
+    a.run("local b = ns.UI.ShareWindow:GetButton('none'); b.__scripts.OnClick(b)")
+    assert a.eval("__hl") == 1
+    a.run("VM.list[1].name = 'x'; ns.UI.ShareWindow:SetChecked(3, true); __hl = 0")
+    a.run("ns.Buffs[3].items = {300}; __names[300] = 'Potion'")
+    a.fire_event("GET_ITEM_INFO_RECEIVED", 300, True)
+    assert a.eval("__hl") == 1  # refresh changed the text while focused
