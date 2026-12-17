@@ -113,6 +113,7 @@ Shift+click search:
 
 - [ ] Shift+click a consumable row with the Auction House open on the Buy tab puts the item name into the search box and searches (pending user verification)
 - [ ] With the AH on the Sell tab, Shift+click switches to the Buy tab and searches (pending user verification)
+- [ ] After Shift+click from the Sell tab, the tab strip shows Buy selected and the Sell tab is clickable again (pending user verification)
 - [ ] With Auctionator's shopping view shown, Shift+click uses the Auctionator search (pending user verification)
 - [ ] With the AH closed and a chat edit box open, Shift+click inserts the item link into chat (pending user verification)
 - [ ] With neither open, Shift+click does nothing; a plain click still opens the detail card (pending user verification)
@@ -120,7 +121,7 @@ Shift+click search:
 
 Share consumables:
 
-- [ ] The share button in the popover header opens the Share consumables window with a checkbox per consumable of the viewed set (pending user verification)
+- [ ] The share button at the bottom-left of the popover opens the Share consumables window with a checkbox per consumable of the viewed set (pending user verification)
 - [ ] Select all / Select none work; the text box lists only the checked items, one `<Item name> x1` per line under the header (pending user verification)
 - [ ] The text is highlighted when the box gets focus; Ctrl+C copies it and pasting elsewhere gives the same text; nothing is sent to chat (pending user verification)
 - [ ] Escape closes the window in a single press (pending user verification)

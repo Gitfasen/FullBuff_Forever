@@ -32,7 +32,7 @@ In-game checks that cannot be automated are listed in `docs/manual-test.md`.
 - `/fullbuff` toggles the popover
 - `/fullbuff options` opens the settings window (right-clicking the launcher icon, the addon compartment entry or the button in the game Settings does the same)
 - `/fullbuff lang en|uk` switches the interface language
-- `/fullbuff debug` lists unknown auras and the stale state
+- `/fullbuff debug` lists unknown auras and the stale state, the FullBuff users found in your group and the last send error
 - `/fullbuff reset` resets the launcher position
 
 ## Buff sets
@@ -50,7 +50,7 @@ The View dropdown in the popover switches between your own set and the sets of p
 ## Search and share
 
 - Shift+click a consumable in the popover to search for it at the auction house. With the Auction House open the item name goes into the search box (a Sell tab switches to Buy, and Auctionator's shopping view is used when it is showing). With the Auction House closed and a chat edit box open, the item link is inserted instead; otherwise nothing happens. A plain click still opens the detail card.
-- The share button in the popover header opens the Share consumables window: tick the consumables of the viewed set, then copy the generated text with Ctrl+C. The text is only copied by you; FullBuff never sends it to chat.
+- The share button at the bottom-left of the popover opens the Share consumables window: tick the consumables of the viewed set, then copy the generated text with Ctrl+C. The text is only copied by you; FullBuff never sends it to chat.
 
 ## How the maximum is counted
 
