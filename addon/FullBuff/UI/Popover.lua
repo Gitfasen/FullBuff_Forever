@@ -106,7 +106,10 @@ end
 function Popover:Refresh()
   if not frame then return end
   local vm = ns.ViewModel:Get(viewing)
-  if viewing and not vm.member then viewing = nil end -- the member is gone
+  if viewing and not vm.member then -- the member is gone
+    viewing = nil
+    ns.GroupSets:Unwatch()
+  end
   local member = vm.member ~= nil
   local L = ns.L
   titleText:SetText(L.TITLE)
@@ -384,6 +387,13 @@ end
 -- Show a group member's set (name) or the own one (nil). Watching keeps the data fresh.
 function Popover:SetView(name)
   if name == viewing then return end
+  if name then
+    local ok = false
+    for _, v in ipairs(ns.ViewModel:Views()) do
+      if v.name == name and v.enabled then ok = true end
+    end
+    if not ok then return end
+  end
   if viewing then ns.GroupSets:Unwatch() end
   viewing = name
   if name then ns.GroupSets:Watch(name) end

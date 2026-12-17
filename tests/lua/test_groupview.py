@@ -200,3 +200,32 @@ def test_view_strings_parity_and_cyrillic(addon):
     for k in keys:
         assert a.eval("ns.Locales.enUS.%s" % k)
         assert re.search("[Ѐ-ӿ]", a.eval("ns.Locales.ukUA.%s" % k))
+
+
+def test_hostile_spec_never_reaches_header(addon):
+    a = loaded(addon)
+    hello(a, "Bob")
+    msg(a, "SET", "Bob", "WARRIOR,|cffff0000X|r,60,Raid;1:A:3;")
+    a.run("ns.UI.Popover:Toggle(); ns.UI.Popover:SetView('Bob')")
+    assert a.eval("ns.ViewModel:Get('Bob').header.specName") is None
+    a.run("__ns.h = ns.UI.Popover")
+    assert "|c" not in (a.eval("ns.GroupSets:Get('Bob').spec") or "")
+    assert not any("|c" in (l["name"] or "") for l in lines(a))
+
+
+def test_disabled_entry_does_not_watch(addon):
+    a = loaded(addon)
+    hello(a, "Bob")
+    a.run("ns.UI.Popover:Toggle()")
+    a.run("ns.UI.Popover:SetView('Cid')")
+    assert a.eval("ns.UI.Popover:GetViewing()") is None
+    assert a.eval("ns.GroupSets.watching") is None
+
+
+def test_fallback_unwatches(addon):
+    a = loaded(addon)
+    hello(a, "Bob")
+    a.run("ns.UI.Popover:Toggle(); ns.UI.Popover:SetView('Bob')")
+    a.run("ns.GroupSets.users.Bob = nil; ns.ViewModel:Invalidate(); ns.UI.Popover:Refresh()")
+    assert a.eval("ns.UI.Popover:GetViewing()") is None
+    assert a.eval("ns.GroupSets.watching") is None

@@ -169,9 +169,8 @@ function VM:BuildMember(name)
   local d = ns.GroupSets:Get(name)
   local header = { class = localizedClass(d and d.class or found.class), level = d and d.level,
                    setName = d and d.setName or "", rows = {}, stale = false }
-  if d and d.spec then
-    header.specName = type(d.spec) == "number" and string.format(L.SPEC_FMT, d.spec) or tostring(d.spec)
-  end
+  local n = d and tonumber(d.spec)
+  header.specName = n and string.format(L.SPEC_FMT, n) or nil
   if d then header.updated = ago(d.updatedAt) end
   local list, burst = d and d.rows or {}, d and d.burst or {}
   return {

@@ -255,7 +255,7 @@ local function onSet(sender, payload)
   local u, new = touch(sender)
   local rows, burst, missing, unavailable = build(dec)
   u.data = {
-    class = CLASSES[dec.class] and dec.class or nil, spec = tonumber(dec.spec) or dec.spec,
+    class = CLASSES[dec.class] and dec.class or nil, spec = (function(n) return n and n >= 1 and n <= 3 and math.floor(n) == n and n or nil end)(tonumber(dec.spec)),
     level = dec.level, setName = clean(dec.name),
     rows = rows, burst = burst, missingCount = missing, unavailableCount = unavailable,
     updatedAt = GetTime(),
