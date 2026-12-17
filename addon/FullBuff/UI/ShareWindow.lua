@@ -163,7 +163,19 @@ local function create()
     insets = { left = 6, right = 6, top = 6, bottom = 6 },
   })
   frame:SetScript("OnDragStart", function(self) self:StartMoving() end)
-  frame:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+  frame:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    local point, _, relPoint, x, y = self:GetPoint()
+    db().shareWindow = { point = point, relPoint = relPoint, x = x, y = y }
+  end)
+  -- a frame needs an anchor to be drawn: saved position, else screen centre
+  local pos = db().shareWindow
+  frame:ClearAllPoints()
+  if type(pos) == "table" and type(pos.x) == "number" and type(pos.y) == "number" then
+    frame:SetPoint(pos.point or "CENTER", UIParent, pos.relPoint or pos.point or "CENTER", pos.x, pos.y)
+  else
+    frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+  end
   frame:Hide()
 
   titleText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")

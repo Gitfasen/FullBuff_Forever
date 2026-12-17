@@ -202,3 +202,19 @@ def test_select_all_none_rehighlights_when_focused(addon):
     a.run("ns.Buffs[3].items = {300}; __names[300] = 'Potion'")
     a.fire_event("GET_ITEM_INFO_RECEIVED", 300, True)
     assert a.eval("__hl") == 1  # refresh changed the text while focused
+
+
+def test_window_is_anchored_and_position_remembered(addon):
+    # Regression: the window was shown without any anchor, so the real client drew nothing.
+    a = loaded(addon)
+    a.run("ns.UI.ShareWindow:Open(nil)")
+    assert a.eval("ns.UI.ShareWindow:GetFrame():GetNumPoints()") >= 1
+    a.run("""
+      local f = ns.UI.ShareWindow:GetFrame()
+      f:ClearAllPoints(); f:SetPoint('TOPLEFT', UIParent, 'TOPLEFT', 40, -50)
+      f:GetScript('OnDragStop')(f)
+      ns.UI.ShareWindow:Close(); ns.UI.ShareWindow:Open(nil)
+    """)
+    assert a.eval("ns.UI.ShareWindow:GetFrame():GetNumPoints()") >= 1
+    assert a.eval("(select(4, ns.UI.ShareWindow:GetFrame():GetPoint()))") == 40
+    assert a.eval("ns.DB.shareWindow.y") == -50

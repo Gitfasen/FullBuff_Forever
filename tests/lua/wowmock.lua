@@ -51,6 +51,7 @@ function frameMethods:GetObjectType() return self.__type end
 function frameMethods:SetPoint(...) self.__point = { ... } end
 function frameMethods:GetPoint() local p = self.__point or {} return p[1] or "CENTER", p[2], p[3] or p[1] or "CENTER", p[4] or 0, p[5] or 0 end
 function frameMethods:ClearAllPoints() self.__point = nil end
+function frameMethods:GetNumPoints() return self.__point and 1 or 0 end
 function frameMethods:SetSize(w, h) self.__w, self.__h = w, h end
 function frameMethods:SetWidth(w) self.__w = w end
 function frameMethods:SetHeight(h) self.__h = h end
