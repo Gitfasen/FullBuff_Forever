@@ -5,7 +5,7 @@ local _, ns = ...
 local ItemSearch = {}
 ns.ItemSearch = ItemSearch
 
-local pendingItem -- itemId waiting for GET_ITEM_INFO_RECEIVED
+local pending = {} -- itemId -> true while waiting for GET_ITEM_INFO_RECEIVED
 
 local function itemIdFor(buffId)
   local b = ns.Buffs and buffId and ns.Buffs[buffId]
@@ -32,22 +32,29 @@ local function searchAuctionator(name)
   local api = Auctionator and Auctionator.API and Auctionator.API.v1
   if not (api and api.MultiSearch) then return false end
   -- only when Auctionator's shopping tab is what the player is looking at
-  local tab = AuctionatorShoppingFrame or AuctionatorShoppingTabFrame
+  local tab = AuctionatorShoppingFrame
   if not shown(tab) then return false end
   return (pcall(api.MultiSearch, "FullBuff", { name }))
 end
 
 local function searchModern(name)
   local ahf = AuctionHouseFrame
-  local bar = shown(ahf) and ahf.SearchBar
+  if not shown(ahf) then return false end
+  local bar = ahf.SearchBar
   if not bar then return false end
+  if not shown(bar) then
+    -- e.g. on the Sell tab: switch to Buy when that is possible, else fall through
+    local modes = AuctionHouseFrameDisplayMode
+    if ahf.SetDisplayMode and modes and modes.Buy then pcall(ahf.SetDisplayMode, ahf, modes.Buy) end
+    if not shown(bar) then return false end
+  end
   if bar.SearchBox and bar.SearchBox.SetText then pcall(bar.SearchBox.SetText, bar.SearchBox, name) end
   if bar.StartSearch then pcall(bar.StartSearch, bar) end
   return true
 end
 
 local function searchClassic(name)
-  if not (BrowseName and shown(AuctionFrame)) then return false end
+  if not (shown(BrowseName) and shown(AuctionFrame)) then return false end
   pcall(BrowseName.SetText, BrowseName, name)
   if AuctionFrameBrowse_Search then pcall(AuctionFrameBrowse_Search) end
   return true
@@ -68,8 +75,8 @@ function ItemSearch:SearchBuff(buffId)
   local name, link = nameAndLink(itemId)
   if not name then
     -- not cached: ask the client and retry once when it arrives
-    if pendingItem ~= itemId then
-      pendingItem = itemId
+    if not pending[itemId] then
+      pending[itemId] = true
       if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, itemId) end
     end
     return false
@@ -93,8 +100,8 @@ function ItemSearch:HasItem(buffId)
 end
 
 ns.Events:On("GET_ITEM_INFO_RECEIVED", function(itemId, success)
-  if not pendingItem or itemId ~= pendingItem then return end
-  pendingItem = nil
+  if not pending[itemId] then return end
+  pending[itemId] = nil
   if success == false then return end
   local name, link = nameAndLink(itemId)
   if name then route(name, link) end

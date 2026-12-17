@@ -153,3 +153,33 @@ def test_strings_parity_and_cyrillic(addon):
     a.load_addon()
     assert a.eval("ns.Locales.enUS.SHIFT_SEARCH")
     assert re.search("[Ѐ-ӿ]", a.eval("ns.Locales.ukUA.SHIFT_SEARCH"))
+
+
+def test_hidden_searchbar_falls_to_chat(addon):
+    a = loaded(addon, MODERN + CHAT)
+    a.run("AuctionHouseFrame.SearchBar:Hide()")
+    a.run("ns.ItemSearch:SearchBuff(1)")
+    assert calls(a) == ["link:|Hitem:100|h[Elixir of Might]|h"]
+
+
+def test_hidden_searchbar_switches_to_buy_tab(addon):
+    a = loaded(addon, MODERN + CHAT)
+    a.run("""AuctionHouseFrame.SearchBar:Hide()
+      AuctionHouseFrameDisplayMode = {Buy = 'buy'}
+      AuctionHouseFrame.SetDisplayMode = function(_, m) __calls[#__calls + 1] = 'mode:' .. m
+        AuctionHouseFrame.SearchBar:Show() end""")
+    a.run("ns.ItemSearch:SearchBuff(1)")
+    assert calls(a) == ["mode:buy", "text:Elixir of Might", "search"]
+
+
+def test_hidden_browsename_falls_to_chat(addon):
+    a = loaded(addon, CLASSIC + CHAT)
+    a.run("BrowseName:Hide()")
+    a.run("ns.ItemSearch:SearchBuff(1)")
+    assert calls(a) == ["link:|Hitem:100|h[Elixir of Might]|h"]
+
+
+def test_second_shift_click_while_pending_does_not_re_request(addon):
+    a = loaded(addon, MODERN)
+    a.run("__names[100] = nil; ns.ItemSearch:SearchBuff(1); ns.ItemSearch:SearchBuff(1)")
+    assert calls(a) == ["req100"]
