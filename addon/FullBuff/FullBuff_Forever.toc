@@ -42,5 +42,6 @@ UI\Launcher.lua
 UI\ItemSearch.lua
 UI\Popover.lua
 UI\DetailCard.lua
+UI\SettingsWindow.lua
 UI\Options.lua
 Core\Slash.lua

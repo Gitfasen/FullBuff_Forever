@@ -47,7 +47,7 @@ local function handler(msg)
   if cmd == "" then
     if ns.UI.Toggle then ns.UI.Toggle() end
   elseif cmd == "options" or cmd == "config" then
-    if ns.UI.OpenOptions then ns.UI.OpenOptions() end
+    if ns.UI.ToggleOptions then ns.UI.ToggleOptions() end
   elseif cmd == "lang" then
     if (rest == "en" or rest == "uk") and ns.SetLanguage(rest) then
       for _, l in ipairs(ns.Options.LANGS) do

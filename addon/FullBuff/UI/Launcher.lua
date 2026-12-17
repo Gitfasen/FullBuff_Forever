@@ -109,7 +109,7 @@ function Launcher:Create()
   end)
   button:SetScript("OnClick", function(_, mouse)
     if mouse == "RightButton" then
-      if ns.UI.OpenOptions then ns.UI.OpenOptions() end
+      if ns.UI.ToggleOptions then ns.UI.ToggleOptions() end
     else
       ns.UI.Popover:Toggle()
     end

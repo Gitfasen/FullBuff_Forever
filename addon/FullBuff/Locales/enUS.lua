@@ -131,3 +131,8 @@ L.OPT_BURST = "Potions and trinkets to track (by bag count)"
 L.SET_AUTO = "Follows recommendations (edit any slot to customize)"
 
 L.SHIFT_SEARCH = "Shift-click: search the auction house"
+
+L.NAV_SETS = "Sets"
+L.NAV_GENERAL = "General"
+L.OPT_OPEN = "Open FullBuff settings"
+L.OPT_CATEGORY_TEXT = "FullBuff settings have their own window: sets, stat weights, general options and language."

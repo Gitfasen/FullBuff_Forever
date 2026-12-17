@@ -46,7 +46,7 @@ def boot(addon, lang="en"):
 
 
 def panel(a):
-    a.run("__ns.p = __settings.categories[1].frame; __ns.p.__scripts.OnShow(__ns.p); "
+    a.run("ns.UI.OpenOptions(); __ns.p = ns.UI.SettingsWindow:GetFrame(); "
           "__ns.fired = 0; ns.Events:On('FULLBUFF_SET', function() __ns.fired = __ns.fired + 1 end)")
 
 
@@ -311,7 +311,7 @@ def test_panel_builds_without_error(addon):
         a = boot(addon, lang)
         panel(a)
         a.run("ns.Sets:Create('Two'); ns.Sets:Pick(1, 'slotD', 99); ns.Sets:AddBurst(1, 30)")
-        a.run("ns.SetLanguage(%r); __ns.p.__scripts.OnShow(__ns.p)" % lang)
+        a.run("ns.SetLanguage(%r); __ns.p:Hide(); __ns.p:Show()" % lang)
         assert a.errors() == []
     assert a.eval("ns.Options.ui.new:GetText()") == "Новий"
 

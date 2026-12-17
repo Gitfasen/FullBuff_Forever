@@ -1,6 +1,7 @@
 local _, ns = ...
 
--- Options: logic (ns.Options setters) plus the Settings canvas panel.
+-- Options: logic (ns.Options setters) plus the sections of the FullBuff settings window
+-- (UI/SettingsWindow.lua owns the frame) and the one-button game Settings category.
 -- Every setter that changes what the engine computes or what the popover shows
 -- ends in recompute(): PlayerState:Refresh() fires FULLBUFF_STATE, which the
 -- popover and launcher already listen to.
@@ -313,19 +314,17 @@ function Options:ConfirmDelete()
 end
 
 ------------------------------------------------------------------ panel
--- Layout: the whole panel content lives in one scroll frame (UIPanelScrollFrameTemplate);
--- `root` is the canvas registered with Settings, `panel` the scroll child. The Sets
--- editor sits in `setsFrame`, anchored below the weight rows, and is re-laid out
--- from the models on every refresh using pooled widgets.
+-- Layout: the window gives one frame per section (secs.sets / weights / general /
+-- language, children of its scroll child). The Sets editor is `setsFrame` (= secs.sets)
+-- and is re-laid out from the models on every refresh using pooled widgets.
 
-local root, panel, category, setsFrame
+local secs, category, setsFrame, catPanel, catText, catButton
 local texts = {} -- { fs, key }
 local specButtons, langButtons, weightRows = {}, {}, {}
 local allStatsCheck, scaleSlider, scaleLabel, resetButton
 local setsHeader, setsSpecLabel, burstHeader
 local radios, setButtons, burstChecks, burstUp, burstDown, titles = {}, {}, {}, {}, {}, {}
 local ui = {}
-local warned = false
 local built = false
 local refreshingSets = false
 
@@ -336,9 +335,9 @@ local function clear(t)
   for k in pairs(t) do t[k] = nil end
 end
 
-local function addText(key, template, x, y)
-  local fs = panel:CreateFontString(nil, "ARTWORK", template)
-  fs:SetPoint("TOPLEFT", panel, "TOPLEFT", x, y)
+local function addText(parent, key, template, x, y)
+  local fs = parent:CreateFontString(nil, "ARTWORK", template)
+  fs:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
   fs:SetText(ns.L[key])
   texts[#texts + 1] = { fs = fs, key = key }
   return fs
@@ -393,6 +392,12 @@ local function specLabel(i)
   return string.format(ns.L.OPT_SPEC_FMT, i)
 end
 
+local WEIGHTS_TOP = 56
+
+local function syncHeight()
+  if ns.UI.SettingsWindow then ns.UI.SettingsWindow:SyncHeight() end
+end
+
 local function refreshWeights()
   local stats = Options:RelevantStats()
   local state = ns.PlayerState:Get()
@@ -403,11 +408,11 @@ local function refreshWeights()
     local row = weightRows[i]
     if not row then
       row = {}
-      row.label = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-      row.label:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -200 - (i - 1) * 24)
-      row.box = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
+      row.label = secs.weights:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+      row.label:SetPoint("TOPLEFT", secs.weights, "TOPLEFT", 16, -WEIGHTS_TOP - (i - 1) * 24)
+      row.box = CreateFrame("EditBox", nil, secs.weights, "InputBoxTemplate")
       row.box:SetSize(60, 20)
-      row.box:SetPoint("TOPLEFT", panel, "TOPLEFT", 200, -196 - (i - 1) * 24)
+      row.box:SetPoint("TOPLEFT", secs.weights, "TOPLEFT", 200, -WEIGHTS_TOP + 4 - (i - 1) * 24)
       row.box:SetAutoFocus(false)
       row.box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
       row.box:SetScript("OnEditFocusLost", function(self)
@@ -427,6 +432,8 @@ local function refreshWeights()
     weightRows[i].label:Hide()
     weightRows[i].box:Hide()
   end
+  secs.weights:SetHeight(WEIGHTS_TOP + #stats * 24 + 16)
+  syncHeight()
 end
 
 local function hideFrom(pool, from)
@@ -442,7 +449,7 @@ local function getRadio(i)
   if not r then
     r = newCheck(setsFrame, 0, 0)
     addRowIcon(r, setsFrame)
-    r.fbLabel:SetWidth(480)
+    r.fbLabel:SetWidth(440)
     r:SetScript("OnClick", function(self) Options:PickOption(self.fbSlot, self.fbBuff) end)
     radios[i] = r
   end
@@ -539,10 +546,6 @@ end
 local function layoutSets()
   local L = ns.L
   local activeId, set = ns.Sets:Active()
-  local top = 200 + #Options:RelevantStats() * 24 + 24
-  setsFrame:ClearAllPoints()
-  setsFrame:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -top)
-  setsFrame:SetSize(580, 10)
 
   setsHeader:SetText(L.OPT_SETS)
   ui.new:SetText(L.SET_NEW)
@@ -651,13 +654,13 @@ local function layoutSets()
 
   local height = -y + 16
   setsFrame:SetHeight(height)
-  panel:SetHeight(top + height + 16)
+  syncHeight()
 end
 
 -- RefreshSets: re-lays out the Sets editor. Only while the panel is open; guarded
 -- against re-entry (an event fired while laying out must not nest a second layout).
 function Options:RefreshSets()
-  if not (built and root.fbOpened) or refreshingSets then return end
+  if not (built and ns.UI.SettingsWindow and ns.UI.SettingsWindow:IsOpen()) or refreshingSets then return end
   refreshingSets = true
   local ok, err = pcall(layoutSets)
   refreshingSets = false
@@ -686,9 +689,7 @@ function Options:Refresh()
 end
 
 local function buildSets()
-  setsFrame = CreateFrame("Frame", nil, panel)
-  setsFrame:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -600)
-  setsFrame:SetSize(580, 10)
+  setsFrame = secs.sets
   ui.setDropdown = ns.UI.SetDropdown and ns.UI.SetDropdown.Create(setsFrame, 220)
   setsHeader = setsFrame:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
   setsHeader:SetPoint("TOPLEFT", setsFrame, "TOPLEFT", 16, 0)
@@ -748,24 +749,15 @@ local function buildSets()
   end
 end
 
-local function buildPanel()
-  root = CreateFrame("Frame", "FullBuffOptionsPanel", UIParent)
-  root.name = "FullBuff"
-  local scroll = CreateFrame("ScrollFrame", "FullBuffOptionsScroll", root, "UIPanelScrollFrameTemplate")
-  scroll:SetPoint("TOPLEFT", root, "TOPLEFT", 0, -4)
-  scroll:SetPoint("BOTTOMRIGHT", root, "BOTTOMRIGHT", -28, 4)
-  panel = CreateFrame("Frame", nil, scroll)
-  panel:SetSize(580, 1000)
-  scroll:SetScrollChild(panel)
+-- BuildSections(sections): fills the window's section frames. All-or-nothing: on error
+-- the half-built state is dropped and the error is re-raised.
+local function buildSections()
+  local gen, wts, lng = secs.general, secs.weights, secs.language
 
-  local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-  title:SetPoint("TOPLEFT", 16, -16)
-  title:SetText(ns.L.TITLE)
-
-  -- Specialization: Auto / 1 / 2 / 3
-  addText("OPT_SPEC", "GameFontNormal", 16, -48)
+  -- General: specialization, show all stats, scale, reset position
+  addText(gen, "OPT_SPEC", "GameFontNormal", 16, -16)
   for i = 0, 3 do
-    local b = newCheck(panel, 16 + i * 140, -68)
+    local b = newCheck(gen, 16 + i * 130, -36)
     b.fbIndex = i
     b:SetScript("OnClick", function(self)
       Options:SetSpecOverride(self.fbIndex ~= 0 and self.fbIndex or nil)
@@ -773,22 +765,14 @@ local function buildPanel()
     end)
     specButtons[i] = b
   end
-
-  -- Language
-  addText("OPT_LANGUAGE", "GameFontNormal", 16, -104)
-  for i, l in ipairs(LANGS) do
-    local b = newCheck(panel, 16 + (i - 1) * 140, -124)
-    b.fbCode = l.code
-    b.fbLabel:SetText(l.label)
-    b:SetScript("OnClick", function(self) ns.SetLanguage(self.fbCode) end)
-    langButtons[i] = b
-  end
-
-  -- Icon scale
-  scaleLabel = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-  scaleLabel:SetPoint("TOPLEFT", 16, -160)
-  scaleSlider = CreateFrame("Slider", nil, panel, "OptionsSliderTemplate")
-  scaleSlider:SetPoint("TOPLEFT", 200, -160)
+  allStatsCheck = newCheck(gen, 16, -76)
+  allStatsCheck:SetScript("OnClick", function(self)
+    Options:SetShowAllStats(self:GetChecked())
+  end)
+  scaleLabel = gen:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+  scaleLabel:SetPoint("TOPLEFT", gen, "TOPLEFT", 16, -122)
+  scaleSlider = CreateFrame("Slider", nil, gen, "OptionsSliderTemplate")
+  scaleSlider:SetPoint("TOPLEFT", gen, "TOPLEFT", 200, -122)
   scaleSlider:SetWidth(160)
   scaleSlider:SetMinMaxValues(SCALE_MIN, SCALE_MAX)
   scaleSlider:SetValueStep(0.1)
@@ -797,47 +781,77 @@ local function buildPanel()
     Options:SetScale(math.floor(value * 10 + 0.5) / 10)
     scaleLabel:SetText(string.format("%s: %.1f", ns.L.OPT_SCALE, db().scale or 1))
   end)
-
-  -- Weights (left column, below)
-  addText("OPT_WEIGHTS", "GameFontNormal", 16, -184)
-  addText("OPT_WEIGHTS_HINT", "GameFontHighlightSmall", 120, -186)
-
-  -- All-stats and reset (right column)
-  allStatsCheck = newCheck(panel, 320, -204)
-  allStatsCheck:SetScript("OnClick", function(self)
-    Options:SetShowAllStats(self:GetChecked())
-  end)
-
-  resetButton = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+  resetButton = CreateFrame("Button", nil, gen, "UIPanelButtonTemplate")
   resetButton:SetSize(160, 24)
-  resetButton:SetPoint("TOPLEFT", 320, -240)
+  resetButton:SetPoint("TOPLEFT", gen, "TOPLEFT", 16, -162)
   resetButton:SetScript("OnClick", function() Options:ResetPosition() end)
+  gen:SetHeight(210)
+
+  -- Language
+  addText(lng, "OPT_LANGUAGE", "GameFontNormal", 16, -16)
+  for i, l in ipairs(LANGS) do
+    local b = newCheck(lng, 16 + (i - 1) * 140, -36)
+    b.fbCode = l.code
+    b.fbLabel:SetText(l.label)
+    b:SetScript("OnClick", function(self) ns.SetLanguage(self.fbCode) end)
+    langButtons[i] = b
+  end
+  lng:SetHeight(80)
+
+  -- Stat weights (rows are added by refreshWeights)
+  addText(wts, "OPT_WEIGHTS", "GameFontNormal", 16, -16)
+  addText(wts, "OPT_WEIGHTS_HINT", "GameFontHighlightSmall", 16, -36)
+  wts:SetHeight(WEIGHTS_TOP + 16)
 
   buildSets()
-
-  root:SetScript("OnShow", function()
-    root.fbOpened = true
-    Options:Refresh()
-  end)
-  root:SetScript("OnHide", function() root.fbOpened = false end)
   built = true
   Options:Refresh()
 end
 
--- Build() is all-or-nothing: on error the half-built state is dropped and the
--- error is re-raised, so root is only set once every widget exists.
-function Options:Build()
-  if built then return root end
-  local ok, err = pcall(buildPanel)
+function Options:BuildSections(sections)
+  if built then return end
+  secs = sections
+  local ok, err = pcall(buildSections)
   if not ok then
-    root, panel, setsFrame, built = nil, nil, nil, false
+    secs, setsFrame, built = nil, nil, false
     resetButton, allStatsCheck, scaleSlider, scaleLabel = nil, nil, nil, nil
     setsHeader, setsSpecLabel, burstHeader = nil, nil, nil
     texts, specButtons, langButtons, weightRows, titles = {}, {}, {}, {}, {}
     clear(radios); clear(setButtons); clear(burstChecks); clear(burstUp); clear(burstDown); clear(ui)
     error(err, 0)
   end
-  return root
+end
+
+------------------------------------------------------------------ game Settings category
+-- The category only holds a short text and a button that opens the FullBuff window.
+
+local function refreshCategory()
+  if not catPanel then return end
+  catText:SetText(ns.L.OPT_CATEGORY_TEXT)
+  catButton:SetText(ns.L.OPT_OPEN)
+end
+
+local function buildCategory()
+  catPanel = CreateFrame("Frame", "FullBuffOptionsPanel", UIParent)
+  catPanel.name = "FullBuff"
+  catText = catPanel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+  catText:SetPoint("TOPLEFT", catPanel, "TOPLEFT", 16, -16)
+  catText:SetWidth(520)
+  catText:SetJustifyH("LEFT")
+  catButton = CreateFrame("Button", nil, catPanel, "UIPanelButtonTemplate")
+  catButton:SetSize(200, 26)
+  catButton:SetPoint("TOPLEFT", catPanel, "TOPLEFT", 16, -64)
+  catButton:SetScript("OnClick", function()
+    -- the window sits above the game Settings; close that first (not in combat)
+    if SettingsPanel and SettingsPanel.Hide and not (InCombatLockdown and InCombatLockdown()) then
+      pcall(SettingsPanel.Hide, SettingsPanel)
+    end
+    ns.UI.OpenOptions()
+  end)
+  Options.catButton = catButton
+  catPanel:SetScript("OnShow", refreshCategory)
+  refreshCategory()
+  return catPanel
 end
 
 local function report(err)
@@ -849,36 +863,38 @@ local function register()
   if category then return end
   if not (Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory) then return end
   local ok, res = pcall(function()
-    local c = Settings.RegisterCanvasLayoutCategory(Options:Build(), "FullBuff")
+    local c = Settings.RegisterCanvasLayoutCategory(buildCategory(), "FullBuff")
     Settings.RegisterAddOnCategory(c)
     return c
   end)
   if ok then
     category = res
   else
+    catPanel = nil
     geterrorhandler()("FullBuff options: " .. tostring(res))
     report(res)
   end
 end
 
-function ns.UI.OpenOptions()
-  if not (Settings and Settings.OpenToCategory) then
-    if not warned then
-      warned = true
-      report()
-    end
-    return
+-- Opens the FullBuff settings window (optionally on a section key).
+function ns.UI.OpenOptions(key)
+  local ok, err = pcall(function() ns.UI.SettingsWindow:Open(key) end)
+  if not ok then
+    geterrorhandler()("FullBuff settings: " .. tostring(err))
+    report(err)
   end
-  register()
-  if category then
-    Settings.OpenToCategory(category:GetID())
+end
+
+function ns.UI.ToggleOptions()
+  if ns.UI.SettingsWindow and ns.UI.SettingsWindow:IsOpen() then
+    ns.UI.SettingsWindow:Close()
   else
-    report()
+    ns.UI.OpenOptions()
   end
 end
 
 ns.Events:On("FULLBUFF_LOADED", register)
-ns.Events:On("FULLBUFF_LANGUAGE", function() Options:Refresh() end)
+ns.Events:On("FULLBUFF_LANGUAGE", function() Options:Refresh(); refreshCategory() end)
 ns.Events:On("FULLBUFF_SET", function() Options:RefreshSets() end)
 ns.Events:On("FULLBUFF_STATE", function() Options:RefreshSets() end)
 ns.Events:On("FULLBUFF_BAGS", function() Options:RefreshSets() end)

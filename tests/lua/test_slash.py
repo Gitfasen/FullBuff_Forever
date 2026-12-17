@@ -102,20 +102,20 @@ def test_settings_category_and_open(addon):
     assert a.eval("#__settings.categories") == 1
     assert a.eval("__settings.categories[1].name") == "FullBuff"
     assert a.eval("__settings.categories[1].registered") is True
-    a.run("ns.UI.OpenOptions()")
-    assert a.eval("__settings.opened[1]") == 1
-    # panel shows and rebuilds without errors, also in Ukrainian
+    # the category holds only a text and the button that opens the window
     a.run("local f = __settings.categories[1].frame; f.__scripts.OnShow(f); ns.SetLanguage('uk'); f.__scripts.OnShow(f)")
+    a.run("ns.SetLanguage('en')")
     assert a.errors() == []
 
 
-def test_no_settings_api_is_guarded(addon):
+def test_no_settings_api_still_opens_window(addon):
     printed = []
     a = addon(mocks={"Settings": None, "print": lambda *args: printed.append(args)})
     a.load_addon()
     a.run("ns.UI.OpenOptions(); ns.UI.OpenOptions()")
     assert a.errors() == []
-    assert len(printed) == 1
+    assert printed == []
+    assert a.eval("ns.UI.SettingsWindow:IsOpen()") is True
 
 
 def test_weight_override_changes_recommendation(addon):
@@ -165,6 +165,7 @@ def test_build_failure_reported_and_safe(addon):
     assert len(printed) >= 1
     a.run("ns.UI.OpenOptions()")
     assert len(printed) >= 2
+    assert a.eval("ns.UI.SettingsWindow:GetFrame()") is None
     a.run("ns.Events:Fire('FULLBUFF_LANGUAGE', 'uk'); ns.Options:Refresh()")
     assert a.eval("#__settings.categories") == 0
 
@@ -178,7 +179,9 @@ def test_slash_does_not_assign_blizzard_slashcmdlist():
 def test_compartment_right_click_opens_options(addon):
     a = loaded(addon)
     a.run("FullBuff_OnCompartmentClick('FullBuff', 'RightButton')")
-    assert a.eval("__settings.opened[1]") == 1
+    assert a.eval("ns.UI.SettingsWindow:IsOpen()") is True
+    a.run("FullBuff_OnCompartmentClick('FullBuff', 'RightButton')")
+    assert a.eval("ns.UI.SettingsWindow:IsOpen()") is False
     assert a.eval("FullBuffPopover and FullBuffPopover:IsShown() or false") is False
     a.run("FullBuff_OnCompartmentClick('FullBuff', 'LeftButton')")
     assert a.eval("FullBuffPopover:IsShown()") is True
