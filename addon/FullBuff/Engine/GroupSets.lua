@@ -1,13 +1,29 @@
-local _, ns = ...
+local addonName, ns = ...
 
 -- Group sets: who in the group runs FullBuff and what their buff set looks like.
 -- Talks through ns.Comm (HELLO / REQ / SET). Members are read-only views; their rows
 -- are rebuilt locally from the received buff ids in the shape SetTracker produces.
-local GroupSets = { users = {}, lastSent = nil, pushPending = false }
+-- Pull model (no O(N^2) traffic in a raid): HELLO only when the roster changes (jittered),
+-- SET only when a viewer asked (REQ), plus change-pushes while a viewer is "watching" us
+-- (a REQ within the last WATCH_TTL seconds).
+local GroupSets = { users = {}, watchers = {}, lastSent = nil, pushPending = false,
+                    lastHello = nil, lastReq = {}, rosterKey = nil, rosterSet = nil }
 ns.GroupSets = GroupSets
+
+-- Random jitter in [0, max]; replace in tests for determinism.
+function GroupSets.Rand(max) return math.random() * max end
 
 local HELLO_DELAY = 2
 local PUSH_DELAY = 5
+local HELLO_JITTER, PUSH_JITTER = 3, 2
+local HELLO_REPLY_GAP = 30
+local WATCH_TTL = 300
+local REQ_GAP = 10
+local REWATCH = 60
+local MAX_ROWS, MAX_BURST = 64, 32
+local CLASSES = { WARRIOR = true, PALADIN = true, HUNTER = true, ROGUE = true, PRIEST = true,
+  SHAMAN = true, MAGE = true, WARLOCK = true, DRUID = true, DEATHKNIGHT = true, MONK = true,
+  DEMONHUNTER = true, EVOKER = true }
 local MIN_INTERVAL = 10
 local STATUS = { A = "ACTIVE", M = "MISSING", U = "UNAVAILABLE" }
 local STATUS_RANK = { ACTIVE = 1, MISSING = 2, UNAVAILABLE = 3 }
@@ -18,7 +34,7 @@ local function me() return ns.Comm.Normalize((UnitName("player"))) end
 local function version()
   local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
   if f then
-    local ok, v = pcall(f, "FullBuff_Forever", "Version")
+    local ok, v = pcall(f, addonName, "Version")
     if ok and type(v) == "string" and v ~= "" then return (v:gsub("[|]", "")) end
   end
   return "?"
@@ -28,8 +44,8 @@ end
 
 local function inGroup() return ns.Comm.Channel() ~= nil end
 
--- name -> true for the other members of the current group.
-local function roster()
+-- Other group members, cached per GROUP_ROSTER_UPDATE / PLAYER_ENTERING_WORLD.
+local function readRoster()
   local set = {}
   if not inGroup() then return set end
   local mine = me()
@@ -47,9 +63,21 @@ local function roster()
   return set
 end
 
-local function inRoster(name)
-  return roster()[name] == true
+local function rosterKey(set)
+  local names = {}
+  for name in pairs(set) do names[#names + 1] = name end
+  table.sort(names)
+  return table.concat(names, "\n")
 end
+
+local function roster()
+  if not GroupSets.rosterSet then
+    GroupSets.rosterSet = readRoster() -- rosterKey stays nil until the first roster event
+  end
+  return GroupSets.rosterSet
+end
+
+local function inRoster(name) return roster()[name] == true end
 
 local function changed() ns.Events:Fire("FULLBUFF_GROUP") end
 
@@ -99,21 +127,35 @@ local function sendSet()
   ns.Comm:Send("SET", payload)
 end
 
-local function hasOtherUsers()
-  for _ in pairs(GroupSets.users) do return true end
+local function hasWatcher()
+  local now = GetTime()
+  for name, t in pairs(GroupSets.watchers) do
+    if now - t <= WATCH_TTL then return true end
+    GroupSets.watchers[name] = nil
+  end
   return false
 end
 
+-- Change-push: only while some member recently asked for our set.
 local function schedulePush()
-  if not inGroup() or not hasOtherUsers() then return end
-  ns.Events:Debounce("FULLBUFF_GROUPSETS_PUSH", PUSH_DELAY, sendSet)
+  if not inGroup() or not hasWatcher() then return end
+  ns.Events:Debounce("FULLBUFF_GROUPSETS_PUSH", PUSH_DELAY + GroupSets.Rand(PUSH_JITTER), sendSet)
 end
 
 local function scheduleHello()
   if not inGroup() then return end
-  ns.Events:Debounce("FULLBUFF_GROUPSETS_HELLO", HELLO_DELAY, function()
-    if inGroup() then ns.Comm:Send("HELLO", version()) end
+  ns.Events:Debounce("FULLBUFF_GROUPSETS_HELLO", HELLO_DELAY + GroupSets.Rand(HELLO_JITTER), function()
+    if not inGroup() then return end
+    GroupSets.lastHello = GetTime()
+    ns.Comm:Send("HELLO", version())
   end)
+end
+
+-- Answer a newcomer's HELLO, unless we announced ourselves recently.
+local function replyHello()
+  local last = GroupSets.lastHello
+  if last and GetTime() - last < HELLO_REPLY_GAP then return end
+  scheduleHello()
 end
 
 -- Member data ------------------------------------------------------------
@@ -131,19 +173,29 @@ local function iconFor(buff)
   return ns.ViewModel.IconFor(last and last.spell)
 end
 
+-- Remove UI escape sequences (colors, textures, hyperlinks, ...) from received text.
+local function clean(text)
+  text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|T.-|t", ""):gsub("|H.-|h", "")
+    :gsub("|K.-|k", ""):gsub("|A.-|a", ""):gsub("|", "")
+  return (text:sub(1, 64))
+end
+
 -- decoded SET -> data in the SetTracker row shape
 local function build(dec)
   local buffs = ns.Buffs or {}
   local slots = ns.Slots or {}
-  local rows, missing = {}, 0
-  for _, r in ipairs(dec.rows) do
+  local rows, missing, unavailable = {}, 0, 0
+  for k, r in ipairs(dec.rows) do
+    if k > MAX_ROWS then break end
     local buff = buffs[r.id]
     local status = buff and STATUS[r.status] or "UNAVAILABLE"
     if status == "MISSING" then missing = missing + 1 end
+    if status == "UNAVAILABLE" then unavailable = unavailable + 1 end
     rows[#rows + 1] = {
       slot = buff and buff.excl, slotName = slotLabel(buff and buff.excl), buffId = r.id,
       name = buff and buff.name or ("#" .. r.id),
       icon = iconFor(buff),
+      -- base fx: the rank is not transmitted
       valueText = (buff and status ~= "UNAVAILABLE") and ns.ViewModel.FormatFx(buff.fx) or "",
       status = status, bagCount = r.bag or 0,
     }
@@ -157,7 +209,8 @@ local function build(dec)
     return a.buffId < b.buffId
   end)
   local burst = {}
-  for _, b in ipairs(dec.burst) do
+  for k, b in ipairs(dec.burst) do
+    if k > MAX_BURST then break end
     local buff = buffs[b.id]
     if buff and b.bag == 0 then missing = missing + 1 end
     burst[#burst + 1] = {
@@ -165,7 +218,7 @@ local function build(dec)
       bagCount = b.bag, unavailable = (not buff) or nil,
     }
   end
-  return rows, burst, missing
+  return rows, burst, missing, unavailable
 end
 
 local function touch(name, version_)
@@ -180,14 +233,19 @@ local function touch(name, version_)
   return u, new
 end
 
-local function onHello(sender, payload)
-  if not inRoster(sender) then return end
-  local u, new = touch(sender, payload ~= "" and payload or "?")
+-- Records a group member as a FullBuff user; answers a newcomer with our own HELLO.
+local function register(sender, version_)
+  local u, new = touch(sender, version_)
   if new then
-    scheduleHello() -- let the newcomer learn about us
-    schedulePush()
+    replyHello()
     changed()
   end
+  return u
+end
+
+local function onHello(sender, payload)
+  if not inRoster(sender) then return end
+  register(sender, payload ~= "" and payload or "?")
 end
 
 local function onSet(sender, payload)
@@ -195,22 +253,22 @@ local function onSet(sender, payload)
   local dec = ns.Comm.Decode(payload)
   if not dec then return end
   local u, new = touch(sender)
-  local rows, burst, missing = build(dec)
+  local rows, burst, missing, unavailable = build(dec)
   u.data = {
-    class = dec.class, spec = tonumber(dec.spec) or dec.spec, level = dec.level, setName = dec.name,
-    rows = rows, burst = burst, missingCount = missing, updatedAt = GetTime(),
+    class = CLASSES[dec.class] and dec.class or nil, spec = tonumber(dec.spec) or dec.spec,
+    level = dec.level, setName = clean(dec.name),
+    rows = rows, burst = burst, missingCount = missing, unavailableCount = unavailable,
+    updatedAt = GetTime(),
   }
-  if new then
-    scheduleHello()
-    schedulePush()
-  end
+  if new then replyHello() end
   changed()
 end
 
 local function onReq(sender, payload)
   if not inRoster(sender) then return end
-  touch(sender)
+  register(sender)
   if ns.Comm.Normalize(payload) ~= me() then return end
+  GroupSets.watchers[sender] = GetTime()
   sendSet()
 end
 
@@ -239,9 +297,37 @@ function GroupSets:Get(name)
 end
 
 -- Asks `name` to send their set now (only that player answers).
+-- At most one REQ per REQ_GAP seconds per target.
 function GroupSets:Request(name)
   if type(name) ~= "string" or name == "" then return false end
-  return ns.Comm:Send("REQ", (ns.Comm.Normalize(name)))
+  name = ns.Comm.Normalize(name)
+  local now = GetTime()
+  local last = self.lastReq[name]
+  if last and now - last < REQ_GAP then return false end
+  self.lastReq[name] = now
+  return ns.Comm:Send("REQ", name)
+end
+
+-- Start viewing `name`: request now and re-request every REWATCH seconds (timer, no
+-- OnUpdate) so the target keeps pushing changes. Unwatch() stops it.
+function GroupSets:Watch(name)
+  if type(name) ~= "string" or name == "" then return end
+  name = ns.Comm.Normalize(name)
+  self.watching = name
+  self.watchToken = (self.watchToken or 0) + 1
+  local token = self.watchToken
+  self:Request(name)
+  local function tick()
+    if GroupSets.watchToken ~= token or GroupSets.watching ~= name then return end
+    GroupSets:Request(name)
+    C_Timer.After(REWATCH, tick)
+  end
+  C_Timer.After(REWATCH, tick)
+end
+
+function GroupSets:Unwatch()
+  self.watching = nil
+  self.watchToken = (self.watchToken or 0) + 1
 end
 
 -- For /fullbuff debug: { {name, version, lastSeen} } sorted by name.
@@ -256,21 +342,23 @@ end
 
 -- Events -----------------------------------------------------------------
 
-local function prune()
-  local present = roster()
-  local any = false
+-- Re-read the roster; drop departed members; HELLO only when the member set changed.
+local function onRoster()
+  local prevKey = GroupSets.rosterKey
+  GroupSets.rosterSet = readRoster()
+  GroupSets.rosterKey = rosterKey(GroupSets.rosterSet)
+  local present, any = GroupSets.rosterSet, false
   for name in pairs(GroupSets.users) do
     if not present[name] then
       GroupSets.users[name] = nil
       any = true
     end
   end
+  for name in pairs(GroupSets.watchers) do
+    if not present[name] then GroupSets.watchers[name] = nil end
+  end
   if any then changed() end
-end
-
-local function onRoster()
-  prune()
-  scheduleHello()
+  if GroupSets.rosterKey ~= prevKey then scheduleHello() end
 end
 
 ns.Events:On("GROUP_ROSTER_UPDATE", onRoster)

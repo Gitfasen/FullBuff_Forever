@@ -15,6 +15,7 @@ def loaded(addon):
     a = addon()
     a.load_addon()
     a.run(SETUP)
+    a.run("ns.GroupSets.Rand = function() return 0 end")  # no jitter
     return a
 
 
@@ -34,6 +35,7 @@ def group(a, names, raid=False):
         return __grp[i - 1]
       end
     end""")
+    a.fire_event("GROUP_ROSTER_UPDATE")
 
 
 def msg(a, typ, sender, payload, ch="PARTY"):
@@ -134,15 +136,38 @@ def test_request_broadcasts_target(addon):
     assert sent(a) == ["v1|REQ|Bob"]
 
 
-def test_hello_sent_debounced_on_roster_update(addon):
+def hellos(a):
+    return [m for m in sent(a) if "|HELLO|" in m]
+
+
+def test_hello_debounced_and_only_on_roster_change(addon):
     a = loaded(addon)
+    a.mock("GetAddOnMetadata", "function(n, k) return n == 'FullBuff' and k == 'Version' and '9.9.9' or nil end")
     group(a, ["Bob"])
     a.run("__sent = {}")
-    a.fire_event("GROUP_ROSTER_UPDATE")
-    a.fire_event("GROUP_ROSTER_UPDATE")
+    a.fire_event("GROUP_ROSTER_UPDATE")  # same members
+    assert sent(a) == []
+    group(a, ["Bob", "Cy"])
+    group(a, ["Bob", "Cy", "Di"])
     assert sent(a) == []
     a.advance(2.1)
-    assert [m for m in sent(a) if "|HELLO|" in m] == [sent(a)[0]] and len(sent(a)) == 1
+    assert hellos(a) == ["v1|HELLO|9.9.9"]
+    a.run("__sent = {}")
+    a.fire_event("GROUP_ROSTER_UPDATE")
+    a.fire_event("PLAYER_ENTERING_WORLD")
+    a.advance(10)
+    assert sent(a) == []
+
+
+def test_hello_jitter(addon):
+    a = loaded(addon)
+    a.run("ns.GroupSets.Rand = function(max) return max end")
+    group(a, ["Bob"])
+    a.run("__sent = {}")
+    a.advance(2.5)
+    assert sent(a) == []
+    a.advance(3)
+    assert len(hellos(a)) == 1
 
 
 def test_no_hello_when_solo(addon):
@@ -153,28 +178,27 @@ def test_no_hello_when_solo(addon):
     assert sent(a) == []
 
 
-def test_hello_from_new_member_answered_with_hello(addon):
+def test_hello_reply_only_if_none_sent_recently(addon):
+    a = loaded(addon)
+    group(a, ["Bob", "Cy"])
+    a.advance(5)  # our own roster HELLO went out
+    a.run("__sent = {}")
+    msg(a, "HELLO", "Bob", "1.1.0")  # unknown member, but we announced < 30 s ago
+    a.advance(5)
+    assert hellos(a) == []
+    a.advance(40)
+    msg(a, "HELLO", "Cy", "1.1.0")  # unknown, last HELLO > 30 s ago
+    a.advance(5)
+    assert len(hellos(a)) == 1
+    assert sets_sent(a) == []  # a HELLO never makes us push a SET
+
+
+def test_push_debounce_and_rate_limit_for_watcher(addon):
     a = loaded(addon)
     group(a, ["Bob"])
-    a.run("__sent = {}")
-    msg(a, "HELLO", "Bob", "1.1.0")
-    a.advance(2.1)
-    assert len([m for m in sent(a) if "|HELLO|" in m]) == 1
-    a.run("__sent = {}")
-    msg(a, "HELLO", "Bob", "1.1.0")  # known already: no reply
-    a.advance(2.1)
-    assert [m for m in sent(a) if "|HELLO|" in m] == []
-
-
-
-
-def test_push_debounce_and_rate_limit(addon):
-    a = loaded(addon)
-    group(a, ["Bob"])
-    msg(a, "HELLO", "Bob", "1.1.0")
+    msg(a, "REQ", "Bob", "Tester")  # Bob watches us; answered at once
     a.advance(30)
     a.run("__sent = {}")
-    a.fire_event("PLAYER_ENTERING_WORLD")
     a.run("ns.Events:Fire('FULLBUFF_BAGS'); ns.Events:Fire('FULLBUFF_BAGS')")
     a.advance(4.9)
     assert sets_sent(a) == []
@@ -190,17 +214,128 @@ def test_push_debounce_and_rate_limit(addon):
     assert a.errors() == []
 
 
-def test_no_push_without_other_users_or_group(addon):
+def test_push_jitter(addon):
     a = loaded(addon)
     group(a, ["Bob"])
+    msg(a, "REQ", "Bob", "Tester")
+    a.advance(30)
+    a.run("__sent = {}; ns.GroupSets.Rand = function(max) return max end")
+    a.run("ns.Events:Fire('FULLBUFF_SET')")
+    a.advance(6)
+    assert sets_sent(a) == []
+    a.advance(1.5)
+    assert len(sets_sent(a)) == 1
+
+
+def test_no_push_without_watcher_or_after_ttl(addon):
+    a = loaded(addon)
+    group(a, ["Bob"])
+    msg(a, "HELLO", "Bob", "1.1.0")  # known user, but never asked for our set
     a.run("__sent = {}")
     a.run("ns.Events:Fire('FULLBUFF_SET')")
     a.advance(30)
-    assert sets_sent(a) == []  # nobody known
-    group(a, [])
-    msg(a, "HELLO", "Bob", "1.1.0")
+    assert sets_sent(a) == []
+    msg(a, "REQ", "Bob", "Tester")
+    a.advance(301)  # watcher expired
+    a.run("__sent = {}")
+    a.run("ns.Events:Fire('FULLBUFF_SET')")
     a.advance(30)
     assert sets_sent(a) == []
+    msg(a, "REQ", "Bob", "Someone")  # for somebody else: not a watcher of ours
+    a.run("ns.Events:Fire('FULLBUFF_SET')")
+    a.advance(30)
+    assert sets_sent(a) == []
+
+
+def test_no_push_when_solo(addon):
+    a = loaded(addon)
+    group(a, ["Bob"])
+    msg(a, "REQ", "Bob", "Tester")
+    group(a, [])
+    a.run("__sent = {}")
+    a.run("ns.Events:Fire('FULLBUFF_SET')")
+    a.advance(30)
+    assert sent(a) == []
+
+
+def test_req_from_unknown_registers_member(addon):
+    a = loaded(addon)
+    group(a, ["Bob"])
+    a.run("__n = 0; ns.Events:On('FULLBUFF_GROUP', function() __n = __n + 1 end)")
+    msg(a, "REQ", "Bob", "Someone")
+    assert [m["name"] for m in a.eval("ns.GroupSets:Members()").values()] == ["Bob"]
+    assert a.eval("__n") == 1
+
+
+def test_big_raid_join_traffic_is_small(addon):
+    a = loaded(addon)
+    names = ["P%02d" % i for i in range(1, 40)]
+    group(a, names, raid=True)
+    a.advance(5)
+    a.run("__sent = {}")
+    group(a, names + ["Newbie"], raid=True)  # one join
+    for n in names + ["Newbie"]:
+        msg(a, "HELLO", n, "1.1.0", "RAID")
+    a.advance(60)
+    assert len(hellos(a)) <= 2
+    assert sets_sent(a) == []
+
+
+def test_set_data_has_unavailable_count_and_sanitized(addon):
+    a = loaded(addon)
+    group(a, ["Bob"])
+    a.run("ns.GroupSets.__t = 1")
+    msg(a, "SET", "Bob", "WARRIOR,2,60,%7Cc11223344Evil%7Cr%7CHitem:1%7H[x]%7Ch;1:U:0,999:A:1;")
+    g = a.eval("ns.GroupSets:Get('Bob')")
+    assert "|" not in g["setName"] and g["setName"].startswith("Evil")
+    assert g["unavailableCount"] == 2 or g["unavailableCount"] == 1
+    msg(a, "SET", "Bob", "NOTACLASS,2,60,Raid;;")
+    g = a.eval("ns.GroupSets:Get('Bob')")
+    assert g["class"] is None and g["setName"] == "Raid"
+
+
+def test_rows_and_burst_capped(addon):
+    a = loaded(addon)
+    group(a, ["Bob"])
+    rows = ",".join("%d:M:0" % i for i in range(1, 101))
+    burst = ",".join("%d:0" % i for i in range(1, 51))
+    msg(a, "SET", "Bob", "WARRIOR,1,60,Big;%s;%s" % (rows, burst))
+    g = a.eval("ns.GroupSets:Get('Bob')")
+    assert len(g["rows"]) == 64 and len(g["burst"]) == 32
+
+
+def test_request_rate_limited_per_target(addon):
+    a = loaded(addon)
+    group(a, ["Bob", "Cy"])
+    a.advance(5)
+    a.run("__sent = {}")
+    a.run("ns.GroupSets:Request('Bob'); ns.GroupSets:Request('Bob'); ns.GroupSets:Request('Cy')")
+    assert sent(a) == ["v1|REQ|Bob", "v1|REQ|Cy"]
+    a.advance(10.1)
+    a.run("ns.GroupSets:Request('Bob')")
+    assert sent(a)[-1] == "v1|REQ|Bob" and len(sent(a)) == 3
+
+
+def test_watch_rerequests_until_unwatch(addon):
+    a = loaded(addon)
+    group(a, ["Bob"])
+    a.advance(5)
+    a.run("__sent = {}")
+    a.run("ns.GroupSets:Watch('Bob')")
+    assert sent(a) == ["v1|REQ|Bob"]
+    a.advance(60.1)
+    assert len(sent(a)) == 2
+    a.advance(60)
+    assert len(sent(a)) == 3
+    a.run("ns.GroupSets:Unwatch()")
+    a.advance(300)
+    assert len(sent(a)) == 3
+    # switching target cancels the old timer
+    a.run("ns.GroupSets:Watch('Bob'); ns.GroupSets:Watch('Cy')")
+    a.run("__sent = {}")
+    a.advance(61)
+    assert sent(a) == ["v1|REQ|Cy"]
+    assert a.errors() == []
 
 
 def test_departed_member_pruned_and_event_fired(addon):
@@ -210,9 +345,8 @@ def test_departed_member_pruned_and_event_fired(addon):
     msg(a, "SET", "Bob", set_payload(a))
     msg(a, "HELLO", "Cy", "1.1.0")
     assert a.eval("__n") >= 2
-    group(a, ["Cy"])
     a.run("__n = 0")
-    a.fire_event("GROUP_ROSTER_UPDATE")
+    group(a, ["Cy"])
     assert [m["name"] for m in a.eval("ns.GroupSets:Members()").values()] == ["Cy"]
     assert a.eval("ns.GroupSets:Get('Bob')") is None
     assert a.eval("__n") == 1
