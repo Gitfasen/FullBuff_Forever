@@ -226,6 +226,8 @@ IsInInstance = function() return false, "none" end
 LE_PARTY_CATEGORY_HOME = 1
 LE_PARTY_CATEGORY_INSTANCE = 2
 UnitName = function(unit) return "Tester", nil end
+-- Simplified: "none" strips any realm part.
+Ambiguate = function(name, context) return (tostring(name):gsub("%-.*$", "")) end
 __sent, __prefixes = {}, {}
 C_ChatInfo = {
   RegisterAddonMessagePrefix = function(prefix) __prefixes[#__prefixes + 1] = prefix return true end,

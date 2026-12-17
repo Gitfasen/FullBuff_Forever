@@ -2,17 +2,33 @@ local _, ns = ...
 
 -- Group addon-message protocol. No UI here.
 --   single:  v1|<type>|<payload>
---   chunked: v1|<type>|<seq>/<total>|<part>
--- Payloads must not contain "|" (Encode escapes it for SET).
-local Comm = { lastError = nil, handlers = {}, partials = {} }
+--   chunked: v1|<type>|<id>:<seq>/<total>|<part>   (id: per-sender counter 1-999)
+-- Only the first two separators are structural, so a payload may contain "|".
+local Comm = { lastError = nil, handlers = {}, partials = {}, nextId = 0 }
 ns.Comm = Comm
 
 local PREFIX = "FullBuff"
 local VERSION = "v1"
 local MAX = 255
+local TTL = 30
+local MAX_PARTIALS = 8
+local CHANNELS = { PARTY = true, RAID = true, INSTANCE_CHAT = true }
 Comm.PREFIX = PREFIX
 
-pcall(C_ChatInfo.RegisterAddonMessagePrefix, PREFIX)
+do
+  local ok, err = pcall(C_ChatInfo.RegisterAddonMessagePrefix, PREFIX)
+  if not ok then Comm.lastError = tostring(err) end
+end
+
+-- Canonical player name: no realm part. Use for roster names too.
+function Comm.Normalize(name)
+  if type(name) ~= "string" then return name end
+  if Ambiguate then
+    local ok, short = pcall(Ambiguate, name, "none")
+    if ok and type(short) == "string" then return short end
+  end
+  return (name:match("^([^%-]+)")) or name
+end
 
 function Comm:On(msgType, fn)
   local list = self.handlers[msgType]
@@ -25,12 +41,10 @@ end
 
 -- Returns the addon-message channel for the current group, or nil when solo.
 function Comm.Channel()
-  local home = LE_PARTY_CATEGORY_HOME or 1
   local inst = LE_PARTY_CATEGORY_INSTANCE or 2
-  if IsInRaid(inst) and IsInGroup(inst) then return "INSTANCE_CHAT" end
-  if IsInRaid() then return "RAID" end
-  if IsInGroup(home) then return "PARTY" end
   if IsInGroup(inst) then return "INSTANCE_CHAT" end
+  if IsInRaid() then return "RAID" end
+  if IsInGroup() then return "PARTY" end
   return nil
 end
 
@@ -48,36 +62,44 @@ local function transmit(msg, channel)
   return true
 end
 
+local CHUNK_LIKE = "^%d+:%d+/%d+|"
+
 -- Sends one logical message, chunking when it exceeds 255 bytes.
 -- Returns true when every part was handed to the client.
 function Comm:Send(msgType, payload)
-  payload = payload or ""
+  if type(msgType) ~= "string" or msgType == "" or msgType:find("|", 1, true) then
+    self.lastError = "invalid message type"
+    return false
+  end
+  if type(payload) ~= "string" then
+    self.lastError = "payload must be a string"
+    return false
+  end
   local channel = Comm.Channel()
   if not channel then return false end
   local single = VERSION .. "|" .. msgType .. "|" .. payload
-  if #single <= MAX then
+  -- A payload that looks like a chunk marker must go out chunked to stay unambiguous.
+  if #single <= MAX and not payload:find(CHUNK_LIKE) then
     return transmit(single, channel)
   end
-  -- "nnn/nnn" reserves room for up to three digits on each side.
-  local room = MAX - #(VERSION .. "|" .. msgType .. "|" .. "nnn/nnn" .. "|")
-  local total = math.ceil(#payload / room)
+  self.nextId = self.nextId % 999 + 1
+  local id = self.nextId
+  -- "nnn:nnn/nnn" reserves room for three digits per number.
+  local room = MAX - #(VERSION .. "|" .. msgType .. "|" .. "nnn:nnn/nnn" .. "|")
+  local total = math.max(1, math.ceil(#payload / room))
+  if total > 999 then
+    self.lastError = "payload too large"
+    return false
+  end
   for i = 1, total do
     local part = payload:sub((i - 1) * room + 1, i * room)
-    local msg = ("%s|%s|%d/%d|%s"):format(VERSION, msgType, i, total, part)
+    local msg = ("%s|%s|%d:%d/%d|%s"):format(VERSION, msgType, id, i, total, part)
     if not transmit(msg, channel) then return false end
   end
   return true
 end
 
 -- Receive -------------------------------------------------------------
-
-local function cleanSender(sender)
-  if Ambiguate then
-    local ok, name = pcall(Ambiguate, sender, "none")
-    if ok and name then return name end
-  end
-  return (sender:match("^([^%-]+)")) or sender
-end
 
 local function dispatch(msgType, sender, payload)
   local list = Comm.handlers[msgType]
@@ -88,28 +110,48 @@ local function dispatch(msgType, sender, payload)
   end
 end
 
-local function onAddonMessage(prefix, text, _, sender)
-  if Comm.IsSecretAny(prefix, text, sender) then return end
+-- Drop expired partials; keep at most MAX_PARTIALS - 1 for `sender` so one can be added.
+local function prunePartials(sender, now)
+  local mine, oldest, oldestKey = 0, nil, nil
+  for key, p in pairs(Comm.partials) do
+    if now - p.t0 > TTL then
+      Comm.partials[key] = nil
+    elseif p.sender == sender then
+      mine = mine + 1
+      if not oldest or p.t0 < oldest then oldest, oldestKey = p.t0, key end
+    end
+  end
+  if mine >= MAX_PARTIALS then Comm.partials[oldestKey] = nil end
+end
+
+local function onAddonMessage(prefix, text, channel, sender)
+  if Comm.IsSecretAny(prefix, text, channel, sender) then return end
   if prefix ~= PREFIX or type(text) ~= "string" or type(sender) ~= "string" then return end
-  sender = cleanSender(sender)
-  if sender == "" or sender == UnitName("player") then return end
+  if not CHANNELS[channel] then return end
+  sender = Comm.Normalize(sender)
+  if sender == "" or sender == Comm.Normalize(UnitName("player")) then return end
 
   local ver, msgType, rest = text:match("^([^|]*)|([^|]+)|(.*)$")
-  if ver ~= VERSION then return end
+  if ver ~= VERSION or not Comm.handlers[msgType] then return end
 
-  local seq, total, part = rest:match("^(%d+)/(%d+)|(.*)$")
-  if not seq then
-    if rest:find("|", 1, true) then return end -- a bare payload never contains "|"
+  local id, seq, total, part = rest:match("^(%d+):(%d+)/(%d+)|(.*)$")
+  if not id then
     dispatch(msgType, sender, rest)
     return
   end
   seq, total = tonumber(seq), tonumber(total)
   if total < 1 or total > 999 or seq < 1 or seq > total then return end
 
-  local key = sender .. "\0" .. msgType
+  local now = GetTime()
+  local key = sender .. "\0" .. msgType .. "\0" .. id
   local p = Comm.partials[key]
-  if not p or p.total ~= total then
-    p = { total = total, parts = {}, count = 0 }
+  if p and (now - p.t0 > TTL or p.total ~= total) then
+    Comm.partials[key] = nil
+    p = nil
+  end
+  if not p then
+    prunePartials(sender, now)
+    p = { sender = sender, total = total, parts = {}, count = 0, t0 = now }
     Comm.partials[key] = p
   end
   if not p.parts[seq] then p.count = p.count + 1 end
