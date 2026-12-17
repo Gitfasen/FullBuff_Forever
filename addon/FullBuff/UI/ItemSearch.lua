@@ -5,11 +5,18 @@ local _, ns = ...
 local ItemSearch = {}
 ns.ItemSearch = ItemSearch
 
-local pending = {} -- itemId -> true while waiting for GET_ITEM_INFO_RECEIVED
+local pending = {}   -- itemId -> true while a shift-click waits for GET_ITEM_INFO_RECEIVED
+local requested = {} -- itemId -> true once item data was requested (at most once per session)
 
 local function itemIdFor(buffId)
   local b = ns.Buffs and buffId and ns.Buffs[buffId]
   return b and b.items and b.items[1] or nil
+end
+
+local function requestOnce(itemId)
+  if requested[itemId] then return end
+  requested[itemId] = true
+  if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, itemId) end
 end
 
 local function nameAndLink(itemId)
@@ -44,8 +51,15 @@ local function searchModern(name)
   if not bar then return false end
   if not shown(bar) then
     -- e.g. on the Sell tab: switch to Buy when that is possible, else fall through
-    local modes = AuctionHouseFrameDisplayMode
-    if ahf.SetDisplayMode and modes and modes.Buy then pcall(ahf.SetDisplayMode, ahf, modes.Buy) end
+    -- click the real tab so the tab strip stays in sync; SetDisplayMode only as a fallback
+    local t = ahf.BuyTab
+    if type(t) ~= "table" then t = _G.AuctionHouseFrameBuyTab end
+    if type(t) == "table" and t.Click then
+      pcall(t.Click, t)
+    else
+      local modes = AuctionHouseFrameDisplayMode
+      if ahf.SetDisplayMode and modes and modes.Buy then pcall(ahf.SetDisplayMode, ahf, modes.Buy) end
+    end
     if not shown(bar) then return false end
   end
   if bar.SearchBox and bar.SearchBox.SetText then pcall(bar.SearchBox.SetText, bar.SearchBox, name) end
@@ -75,10 +89,8 @@ function ItemSearch:SearchBuff(buffId)
   local name, link = nameAndLink(itemId)
   if not name then
     -- not cached: ask the client and retry once when it arrives
-    if not pending[itemId] then
-      pending[itemId] = true
-      if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, itemId) end
-    end
+    pending[itemId] = true
+    requestOnce(itemId)
     return false
   end
   return route(name, link)
@@ -89,10 +101,13 @@ function ItemSearch:ItemName(buffId)
   local itemId = itemIdFor(buffId)
   if not itemId then return nil end
   local name = nameAndLink(itemId)
-  if not name and C_Item and C_Item.RequestLoadItemDataByID then
-    pcall(C_Item.RequestLoadItemDataByID, itemId)
-  end
+  if not name then requestOnce(itemId) end
   return name
+end
+
+-- The item id of the buff's first item (nil for buffs without one).
+function ItemSearch:ItemId(buffId)
+  return itemIdFor(buffId)
 end
 
 function ItemSearch:HasItem(buffId)

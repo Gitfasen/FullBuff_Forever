@@ -145,3 +145,14 @@ def test_open_window_follows_popover_view(addon):
     assert a.eval("ns.UI.ShareWindow:GetView()") == "Tank"
     assert "Tank's consumables" in text(a)
     assert a.errors() == []
+
+
+def test_unrelated_item_info_does_not_rebuild(addon):
+    a = loaded(addon)
+    a.run("ns.UI.ShareWindow:Open(); __n = 0; local e = ns.UI.ShareWindow:GetEditBox(); "
+          "local st = e.SetText; e.SetText = function(s, t) __n = __n + 1; st(s, t) end")
+    a.run("__names[100] = 'Renamed'")
+    a.fire_event("GET_ITEM_INFO_RECEIVED", 9999, True)
+    assert a.eval("__n") == 0
+    a.fire_event("GET_ITEM_INFO_RECEIVED", 100, True)
+    assert a.eval("__n") == 1

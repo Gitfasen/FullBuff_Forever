@@ -172,6 +172,34 @@ def test_hidden_searchbar_switches_to_buy_tab(addon):
     assert calls(a) == ["mode:buy", "text:Elixir of Might", "search"]
 
 
+def test_hidden_searchbar_clicks_real_buy_tab(addon):
+    a = loaded(addon, MODERN + CHAT)
+    a.run("""AuctionHouseFrame.SearchBar:Hide()
+      AuctionHouseFrameDisplayMode = {Buy = 'buy'}
+      AuctionHouseFrame.SetDisplayMode = function(_, m) __calls[#__calls + 1] = 'mode:' .. m end
+      AuctionHouseFrame.BuyTab = {Click = function() __calls[#__calls + 1] = 'tabclick'
+        AuctionHouseFrame.SearchBar:Show() end}""")
+    a.run("ns.ItemSearch:SearchBuff(1)")
+    assert calls(a) == ["tabclick", "text:Elixir of Might", "search"]
+
+
+def test_global_buy_tab_used_when_no_field(addon):
+    a = loaded(addon, MODERN + CHAT)
+    a.run("""AuctionHouseFrame.SearchBar:Hide()
+      AuctionHouseFrameBuyTab = {Click = function() __calls[#__calls + 1] = 'gclick'
+        AuctionHouseFrame.SearchBar:Show() end}""")
+    a.run("ns.ItemSearch:SearchBuff(1)")
+    assert calls(a) == ["gclick", "text:Elixir of Might", "search"]
+
+
+def test_buy_tab_click_that_does_not_show_bar_falls_to_chat(addon):
+    a = loaded(addon, MODERN + CHAT)
+    a.run("""AuctionHouseFrame.SearchBar:Hide()
+      AuctionHouseFrame.BuyTab = {Click = function() __calls[#__calls + 1] = 'tabclick' end}""")
+    a.run("ns.ItemSearch:SearchBuff(1)")
+    assert calls(a) == ["tabclick", "link:|Hitem:100|h[Elixir of Might]|h"]
+
+
 def test_hidden_browsename_falls_to_chat(addon):
     a = loaded(addon, CLASSIC + CHAT)
     a.run("BrowseName:Hide()")
@@ -182,4 +210,28 @@ def test_hidden_browsename_falls_to_chat(addon):
 def test_second_shift_click_while_pending_does_not_re_request(addon):
     a = loaded(addon, MODERN)
     a.run("__names[100] = nil; ns.ItemSearch:SearchBuff(1); ns.ItemSearch:SearchBuff(1)")
+    assert calls(a) == ["req100"]
+
+
+def test_item_name_requests_each_item_once(addon):
+    a = loaded(addon)
+    a.run("__names[100] = nil; ns.ItemSearch:ItemName(1); ns.ItemSearch:ItemName(1); ns.ItemSearch:ItemName(1)")
+    assert calls(a) == ["req100"]
+
+
+def test_item_name_request_shared_with_shift_click(addon):
+    a = loaded(addon, MODERN)
+    a.run("__names[100] = nil; ns.ItemSearch:ItemName(1); ns.ItemSearch:SearchBuff(1)")
+    assert calls(a) == ["req100"]
+    # the shift-click still routes once when the data arrives
+    a.run("__names[100] = 'Elixir of Might'")
+    a.fire_event("GET_ITEM_INFO_RECEIVED", 100, True)
+    assert calls(a) == ["req100", "text:Elixir of Might", "search"]
+
+
+def test_failed_item_info_does_not_re_request(addon):
+    a = loaded(addon)
+    a.run("__names[100] = nil; ns.ItemSearch:ItemName(1)")
+    a.fire_event("GET_ITEM_INFO_RECEIVED", 100, False)
+    a.run("ns.ItemSearch:ItemName(1)")
     assert calls(a) == ["req100"]

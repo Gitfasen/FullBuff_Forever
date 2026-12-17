@@ -234,8 +234,14 @@ function SW:GetChecks() return checks end
 function SW:GetButton(k) return buttons[k] end
 function SW:GetView() return view end
 
-ns.Events:On("GET_ITEM_INFO_RECEIVED", function()
-  if SW:IsOpen() then refreshAll() end
+ns.Events:On("GET_ITEM_INFO_RECEIVED", function(itemId)
+  if not SW:IsOpen() then return end
+  for _, e in ipairs(entries) do
+    if ns.ItemSearch and ns.ItemSearch:ItemId(e.buffId) == itemId then
+      refreshAll()
+      return
+    end
+  end
 end)
 ns.Events:On("FULLBUFF_LANGUAGE", function()
   if frame then
