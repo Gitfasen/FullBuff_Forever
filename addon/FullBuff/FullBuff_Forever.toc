@@ -18,6 +18,7 @@ Locales\enUS.lua
 Locales\ukUA.lua
 Core\Compat.lua
 Core\Events.lua
+Core\Comm.lua
 Core\SavedVars.lua
 Data\Buffs.lua
 Data\Sources.lua

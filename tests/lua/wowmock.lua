@@ -218,6 +218,23 @@ WOW_PROJECT_ID = 18
 InCombatLockdown = function() return false end
 issecretvalue = function(v) return false end
 
+-- Group state (override per test) and addon messages. __sent records every
+-- C_ChatInfo.SendAddonMessage call as { prefix=, msg=, channel= }.
+IsInRaid = function(category) return false end
+IsInGroup = function(category) return false end
+IsInInstance = function() return false, "none" end
+LE_PARTY_CATEGORY_HOME = 1
+LE_PARTY_CATEGORY_INSTANCE = 2
+UnitName = function(unit) return "Tester", nil end
+__sent, __prefixes = {}, {}
+C_ChatInfo = {
+  RegisterAddonMessagePrefix = function(prefix) __prefixes[#__prefixes + 1] = prefix return true end,
+  SendAddonMessage = function(prefix, msg, channel)
+    __sent[#__sent + 1] = { prefix = prefix, msg = msg, channel = channel }
+    return true
+  end,
+}
+
 -- Player
 UnitClass = function(unit) return "Warrior", "WARRIOR", 1 end
 UnitLevel = function(unit) return 60 end
